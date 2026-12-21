@@ -29,6 +29,12 @@ class MobilResult(
  */
 object MobilAsset {
 
+    /** Tandai part trim kecil sebagai detail LOD (dilewati dari jauh, v8). */
+    private fun detail(part: AssetPart, level: Int = 1): AssetPart {
+        part.detailLevel = level
+        return part
+    }
+
     fun create(
         b: AssetBuilder,
         type: MobilType,
@@ -68,7 +74,7 @@ object MobilAsset {
         // bemper depan/belakang + lis
         b.box(g, 1.84f, 0.34f, 0.28f, 0f, 0.48f, 2.18f, Palette.STEEL_DARK)
         b.box(g, 1.84f, 0.34f, 0.28f, 0f, 0.48f, -2.18f, Palette.STEEL_DARK)
-        b.box(g, 1.70f, 0.07f, 0.06f, 0f, 0.66f, 2.31f, Palette.CHROME, gloss = true)
+        detail(b.box(g, 1.70f, 0.07f, 0.06f, 0f, 0.66f, 2.31f, Palette.CHROME, gloss = true))
 
         // ---- Kabin: kaca, pilar, atap ----
         b.box(g, 1.62f, cabinH, cabinLen, 0f, cabinY, cabinZ, Palette.GLASS, gloss = true)
@@ -84,15 +90,15 @@ object MobilAsset {
         for (side in listOf(-1f, 1f)) {
             body(b.box(g, 0.09f, cabinH, 0.10f, side * 0.80f, cabinY, cabinZ + cabinLen * 0.46f, bodyColor, rx = 18f, unique = uniqueBody))
             body(b.box(g, 0.09f, cabinH, 0.10f, side * 0.80f, cabinY, cabinZ - cabinLen * 0.46f, bodyColor, rx = -14f, unique = uniqueBody))
-            b.box(g, 0.07f, cabinH, 0.08f, side * 0.815f, cabinY, cabinZ, Palette.BLACK)
+            detail(b.box(g, 0.07f, cabinH, 0.08f, side * 0.815f, cabinY, cabinZ, Palette.BLACK))
             // lis jendela bawah
-            b.box(g, 0.04f, 0.05f, cabinLen, side * 0.83f, 0.90f, cabinZ, Palette.CHROME, gloss = true)
+            detail(b.box(g, 0.04f, 0.05f, cabinLen, side * 0.83f, 0.90f, cabinZ, Palette.CHROME, gloss = true))
         }
         // wiper
-        b.box(g, 0.55f, 0.025f, 0.04f, -0.38f, cabinY - cabinH * 0.28f, cabinZ + cabinLen * 0.5f + 0.30f, Palette.BLACK, rz = 4f)
-        b.box(g, 0.55f, 0.025f, 0.04f, 0.38f, cabinY - cabinH * 0.28f, cabinZ + cabinLen * 0.5f + 0.30f, Palette.BLACK, rz = -4f)
+        detail(b.box(g, 0.55f, 0.025f, 0.04f, -0.38f, cabinY - cabinH * 0.28f, cabinZ + cabinLen * 0.5f + 0.30f, Palette.BLACK, rz = 4f))
+        detail(b.box(g, 0.55f, 0.025f, 0.04f, 0.38f, cabinY - cabinH * 0.28f, cabinZ + cabinLen * 0.5f + 0.30f, Palette.BLACK, rz = -4f))
         // antena sirip hiu
-        b.cone(g, 0.07f, 0.16f, 0f, roofY + 0.10f, cabinZ - cabinLen * 0.38f, Palette.BLACK)
+        detail(b.cone(g, 0.07f, 0.16f, 0f, roofY + 0.10f, cabinZ - cabinLen * 0.38f, Palette.BLACK), 2)
 
         // ---- Bak pickup + muatan ----
         if (type == MobilType.PICKUP) {
@@ -112,39 +118,39 @@ object MobilAsset {
         // ---- Wajah depan: grille, lampu, plat ----
         b.box(g, 1.05f, 0.26f, 0.07f, 0f, 0.72f, 2.17f, Palette.BLACK)
         for (i in 0..2) {
-            b.box(g, 0.98f, 0.035f, 0.03f, 0f, 0.63f + i * 0.09f, 2.21f, Palette.CHROME, gloss = true)
+            detail(b.box(g, 0.98f, 0.035f, 0.03f, 0f, 0.63f + i * 0.09f, 2.21f, Palette.CHROME, gloss = true))
         }
-        b.cylinder(g, 0.075f, 0.04f, 0f, 0.72f, 2.22f, Palette.CHROME, rx = 90f, gloss = true)
+        detail(b.cylinder(g, 0.075f, 0.04f, 0f, 0.72f, 2.22f, Palette.CHROME, rx = 90f, gloss = true))
         for (side in listOf(-1f, 1f)) {
             // lampu utama + sein + fog lamp
             b.box(g, 0.42f, 0.17f, 0.08f, side * 0.66f, 0.76f, 2.16f, Palette.HEADLIGHT, emissive = true, gloss = true)
-            b.box(g, 0.14f, 0.17f, 0.08f, side * 0.86f, 0.76f, 2.13f, col(0xF59A23), emissive = true)
-            b.cylinder(g, 0.07f, 0.05f, side * 0.62f, 0.42f, 2.33f, Palette.HEADLIGHT, rx = 90f, emissive = true)
+            detail(b.box(g, 0.14f, 0.17f, 0.08f, side * 0.86f, 0.76f, 2.13f, col(0xF59A23), emissive = true))
+            detail(b.cylinder(g, 0.07f, 0.05f, side * 0.62f, 0.42f, 2.33f, Palette.HEADLIGHT, rx = 90f, emissive = true))
             // lampu belakang
             b.box(g, 0.46f, 0.16f, 0.08f, side * 0.62f, 0.78f, -2.17f, Palette.TAILLIGHT, emissive = true, gloss = true)
-            b.box(g, 0.20f, 0.07f, 0.08f, side * 0.62f, 0.64f, -2.17f, Palette.WHITE, emissive = true)
+            detail(b.box(g, 0.20f, 0.07f, 0.08f, side * 0.62f, 0.64f, -2.17f, Palette.WHITE, emissive = true))
         }
-        b.box(g, 0.56f, 0.18f, 0.03f, 0f, 0.46f, 2.34f, Palette.WHITE, tex = "license_plate.png", texFit = true)
-        b.box(g, 0.56f, 0.18f, 0.03f, 0f, 0.52f, -2.34f, Palette.WHITE, tex = "license_plate.png", texFit = true)
+        detail(b.box(g, 0.56f, 0.18f, 0.03f, 0f, 0.46f, 2.34f, Palette.WHITE, tex = "license_plate.png", texFit = true))
+        detail(b.box(g, 0.56f, 0.18f, 0.03f, 0f, 0.52f, -2.34f, Palette.WHITE, tex = "license_plate.png", texFit = true))
         // knalpot
-        b.cylinder(g, 0.045f, 0.30f, 0.58f, 0.28f, -2.28f, Palette.CHROME, rx = 90f, gloss = true)
+        detail(b.cylinder(g, 0.045f, 0.30f, 0.58f, 0.28f, -2.28f, Palette.CHROME, rx = 90f, gloss = true))
 
         // ---- Pintu: garis, gagang, spion, lis samping ----
         for (side in listOf(-1f, 1f)) {
-            b.box(g, 0.03f, 0.05f, 3.6f, side * 0.915f, 0.52f, 0f, Palette.BLACK)
-            b.box(g, 0.025f, 0.035f, 3.4f, side * 0.925f, 0.74f, 0f, Palette.CHROME, gloss = true)
+            detail(b.box(g, 0.03f, 0.05f, 3.6f, side * 0.915f, 0.52f, 0f, Palette.BLACK))
+            detail(b.box(g, 0.025f, 0.035f, 3.4f, side * 0.925f, 0.74f, 0f, Palette.CHROME, gloss = true))
             for (dz in listOf(1.05f, 0.05f, -0.95f)) {
                 if (type == MobilType.PICKUP && dz < 0.4f) continue
-                b.box(g, 0.025f, 0.52f, 0.035f, side * 0.915f, 0.62f, dz + cabinZ * 0.35f, Palette.BLACK)
+                detail(b.box(g, 0.025f, 0.52f, 0.035f, side * 0.915f, 0.62f, dz + cabinZ * 0.35f, Palette.BLACK))
             }
             for (dz in listOf(0.55f, -0.75f)) {
                 if (type == MobilType.PICKUP && dz < 0) continue
-                b.box(g, 0.04f, 0.045f, 0.24f, side * 0.92f, 0.80f, dz + cabinZ * 0.4f, Palette.BLACK)
+                detail(b.box(g, 0.04f, 0.045f, 0.24f, side * 0.92f, 0.80f, dz + cabinZ * 0.4f, Palette.BLACK))
             }
             // spion
-            b.box(g, 0.16f, 0.04f, 0.05f, side * 0.94f, 1.02f, cabinZ + cabinLen * 0.42f, Palette.BLACK)
-            body(b.box(g, 0.09f, 0.17f, 0.24f, side * 1.02f, 1.04f, cabinZ + cabinLen * 0.42f, bodyColor, gloss = true, unique = uniqueBody))
-            b.box(g, 0.03f, 0.14f, 0.20f, side * 1.07f, 1.04f, cabinZ + cabinLen * 0.42f, Palette.GLASS_LIGHT, gloss = true)
+            detail(b.box(g, 0.16f, 0.04f, 0.05f, side * 0.94f, 1.02f, cabinZ + cabinLen * 0.42f, Palette.BLACK))
+            body(detail(b.box(g, 0.09f, 0.17f, 0.24f, side * 1.02f, 1.04f, cabinZ + cabinLen * 0.42f, bodyColor, gloss = true, unique = uniqueBody)))
+            detail(b.box(g, 0.03f, 0.14f, 0.20f, side * 1.07f, 1.04f, cabinZ + cabinLen * 0.42f, Palette.GLASS_LIGHT, gloss = true))
         }
 
         // ---- Roda: ban, velg, jari-jari berputar ----
@@ -156,16 +162,16 @@ object MobilAsset {
                 val tire = b.cylinder(g, 0.345f, 0.24f, wx, 0.345f, wz, Palette.TIRE, rz = 90f, divisions = 24)
                 tire.spin = true
                 // alur ban: cincin tipis
-                val tread = b.cylinder(g, 0.352f, 0.10f, wx, 0.345f, wz, col(0x26282B), rz = 90f, divisions = 24)
+                val tread = detail(b.cylinder(g, 0.352f, 0.10f, wx, 0.345f, wz, col(0x26282B), rz = 90f, divisions = 24))
                 tread.spin = true
                 val rim = b.cylinder(g, 0.20f, 0.26f, wx, 0.345f, wz, Palette.CHROME, rz = 90f, divisions = 20, gloss = true)
                 rim.spin = true
                 for (i in 0 until 5) {
-                    val spoke = b.box(g, 0.20f, 0.31f, 0.07f, wx, 0.345f, wz, Palette.STEEL_DARK,
-                        rx = i * 72f)
+                    val spoke = detail(b.box(g, 0.20f, 0.31f, 0.07f, wx, 0.345f, wz, Palette.STEEL_DARK,
+                        rx = i * 72f))
                     spoke.spin = true
                 }
-                val hub = b.cylinder(g, 0.065f, 0.29f, wx, 0.345f, wz, Palette.STEEL, rz = 90f, gloss = true)
+                val hub = detail(b.cylinder(g, 0.065f, 0.29f, wx, 0.345f, wz, Palette.STEEL, rz = 90f, gloss = true))
                 hub.spin = true
             }
         }

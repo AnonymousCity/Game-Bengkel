@@ -71,7 +71,22 @@ class AssetPart(
     var swingPhase: Float = 0f,
     var spin: Boolean = false,
     val radius: Float = 1f
-)
+) {
+    /**
+     * Tingkat detail untuk LOD jarak (v8), otomatis dari [radius] efektif
+     * saat part dibuat di AssetBuilder.add, boleh dioverride eksplisit:
+     * 0 = inti (selalu digambar dalam jarak render: torso, kaki, bodi, roda),
+     * 1 = detail (dilewati di atas jarak detail: sepatu, lutut, handle, spion),
+     * 2 = mikro (hanya dekat: mata, kancing, baut, jari, garis wajah).
+     * Radius efektif memperhitungkan panjang part (lathe/kapsul/silinder),
+     * jadi anggota tubuh yang panjang tetap inti meski ramping.
+     */
+    var detailLevel: Int = when {
+        radius < 0.05f -> 2
+        radius < 0.15f -> 1
+        else -> 0
+    }
+}
 
 /**
  * Kumpulan part yang bergerak sebagai satu aset (warga, mobil, bangunan...).
@@ -84,6 +99,13 @@ class AssetGroup {
     var rollDeg: Float = 0f
     var scaleFactor: Float = 1f
     var bobAmp: Float = 0f
+
+    /**
+     * Prioritas kepadatan (v8): 0 = selalu ada (dekat bengkel/inti),
+     * 1 = muncul di kepadatan Sedang+, 2 = hanya kepadatan Ramai.
+     * WorkshopWorld3D melewati render+update grup di atas crowdDensity.
+     */
+    var crowdPriority: Int = 0
 
     fun place(x: Float, y: Float, z: Float, yawDeg: Float = 0f): AssetGroup {
         position.set(x, y, z)
@@ -98,21 +120,28 @@ class AssetGroup {
      * @param wheelSpinDeg sudut putaran roda saat ini
      */
     fun update(time: Float, swing: Float, wheelSpinDeg: Float) {
-        val bob = if (bobAmp > 0f) kotlin.math.abs(sin(time * 7f)) * bobAmp * swing else 0f
+        val bob = if (bobAmp > 0f && swing > 0f) kotlin.math.abs(sin(time * 7f)) * bobAmp * swing else 0f
+        // v8: lewati transformasi identitas (rotasi 0 / skala 1 / offset 0).
+        // Mayoritas part kendaraan/bangunan statis-dalam-grup tidak berputar,
+        // jadi ini memangkas beberapa perkalian matriks per part per frame
+        // tanpa mengubah hasil (identitas memang tidak mengubah matriks).
         for (part in parts) {
-            val swingDeg = sin(time * 7f + part.swingPhase) * part.swingAmp * swing
+            val swingDeg = if (swing > 0f && part.swingAmp != 0f)
+                sin(time * 7f + part.swingPhase) * part.swingAmp * swing else 0f
             val rx = part.euler.x + swingDeg + if (part.spin) wheelSpinDeg else 0f
-            part.instance.transform
+            val m = part.instance.transform
                 .setToTranslation(position.x, position.y + bob, position.z)
-                .rotate(Vector3.Y, yawDeg)
-                .rotate(Vector3.Z, rollDeg)
-                .scale(scaleFactor, scaleFactor, scaleFactor)
-                .translate(part.pos)
-                .rotate(Vector3.X, rx)
-                .rotate(Vector3.Y, part.euler.y)
-                .rotate(Vector3.Z, part.euler.z)
-                .translate(part.pivotOffset)
-                .scale(part.scale.x, part.scale.y, part.scale.z)
+            if (yawDeg != 0f) m.rotate(Vector3.Y, yawDeg)
+            if (rollDeg != 0f) m.rotate(Vector3.Z, rollDeg)
+            if (scaleFactor != 1f) m.scale(scaleFactor, scaleFactor, scaleFactor)
+            m.translate(part.pos)
+            if (rx != 0f) m.rotate(Vector3.X, rx)
+            if (part.euler.y != 0f) m.rotate(Vector3.Y, part.euler.y)
+            if (part.euler.z != 0f) m.rotate(Vector3.Z, part.euler.z)
+            val po = part.pivotOffset
+            if (po.x != 0f || po.y != 0f || po.z != 0f) m.translate(po)
+            val sc = part.scale
+            if (sc.x != 1f || sc.y != 1f || sc.z != 1f) m.scale(sc.x, sc.y, sc.z)
         }
     }
 
@@ -152,6 +181,37 @@ class AssetGroup {
 
     fun render(batch: ModelBatch, environment: Environment) {
         for (part in parts) batch.render(part.instance, environment)
+    }
+
+    /**
+     * Render dengan LOD jarak (v8): part [AssetPart.detailLevel] 1 dilewati
+     * bila grup lebih jauh dari jarak detail, level 2 (mikro) jauh lebih
+     * awal. [npcDetailLevel] 0 hemat / 1 sedang / 2 penuh menggeser kedua
+     * ambang itu. Part inti (0) selalu digambar (culling jarak render +
+     * frustum dilakukan pemanggil). Ini memangkas draw call NPC dari
+     * ~60 part/orang menjadi ~20-30 di jarak menengah-jauh.
+     */
+    fun render(
+        batch: ModelBatch, environment: Environment,
+        cameraPos: Vector3, detailDistanceSq: Float, npcDetailLevel: Int
+    ) {
+        val distSq = cameraPos.dst2(position)
+        // Faktor kuadrat jarak: level0 hemat (0,6x / 0,35x), level1 (1x / 0,55x),
+        // level2 penuh (2,5x / 1,5x — praktis selalu dalam jarak render).
+        val detail1Sq = detailDistanceSq * when (npcDetailLevel) { 0 -> 0.36f; 2 -> 6.25f; else -> 1f }
+        val detail2Sq = detailDistanceSq * when (npcDetailLevel) { 0 -> 0.12f; 2 -> 2.25f; else -> 0.30f }
+        val skipDetail1 = distSq > detail1Sq
+        val skipDetail2 = distSq > detail2Sq
+        if (!skipDetail1 && !skipDetail2) {
+            for (part in parts) batch.render(part.instance, environment)
+            return
+        }
+        for (part in parts) {
+            val dl = part.detailLevel
+            if (dl == 2 && skipDetail2) continue
+            if (dl == 1 && skipDetail1) continue
+            batch.render(part.instance, environment)
+        }
     }
 }
 
@@ -287,12 +347,15 @@ class AssetBuilder : Disposable {
         group: AssetGroup, radius: Float, height: Float,
         x: Float, y: Float, z: Float, color: Color,
         rx: Float = 0f, ry: Float = 0f, rz: Float = 0f,
-        divisions: Int = 18, tex: String? = null, gloss: Boolean = false,
+        divisions: Int = 12, tex: String? = null, gloss: Boolean = false,
         emissive: Boolean = false, alpha: Float = 1f, unique: Boolean = false,
         sx: Float = 1f, sy: Float = 1f, sz: Float = 1f
     ): AssetPart {
-        val m = model(keyOf("cyl", "$radius,$height,$divisions", color, tex, gloss, emissive, alpha), unique,
-            { mat -> modelBuilder.createCylinder(radius * 2, height, radius * 2, divisions, mat, attrs) },
+        // v8: cap segmen — silinder kecil cukup 12, roda/besar maks 16
+        // (dulu sampai 26); normal halus membuatnya tetap terlihat bulat.
+        val div = divisions.coerceIn(6, if (radius > 0.9f) 20 else 16)
+        val m = model(keyOf("cyl", "$radius,$height,$div", color, tex, gloss, emissive, alpha), unique,
+            { mat -> modelBuilder.createCylinder(radius * 2, height, radius * 2, div, mat, attrs) },
             color, tex, gloss, emissive, alpha)
         return add(group, m, x, y, z, rx, ry, rz, sx, sy, sz,
             kotlin.math.sqrt(radius * radius + height * height * 0.25f))
@@ -304,10 +367,13 @@ class AssetBuilder : Disposable {
         rx: Float = 0f, ry: Float = 0f, rz: Float = 0f,
         sx: Float = 1f, sy: Float = 1f, sz: Float = 1f,
         gloss: Boolean = false, emissive: Boolean = false, alpha: Float = 1f,
-        segW: Int = 18, segH: Int = 14
+        segW: Int = 14, segH: Int = 10
     ): AssetPart {
-        val m = model(keyOf("sph", "$radius,$segW,$segH", color, null, gloss, emissive, alpha), false,
-            { mat -> modelBuilder.createSphere(radius * 2, radius * 2, radius * 2, segW, segH, mat, attrs) },
+        // v8: cap segmen bola (dulu sampai 18x14); bola besar (awan/bukit) boleh lebih.
+        val sw = segW.coerceIn(6, if (radius > 1.2f) 20 else 16)
+        val sh = segH.coerceIn(5, if (radius > 1.2f) 14 else 12)
+        val m = model(keyOf("sph", "$radius,$sw,$sh", color, null, gloss, emissive, alpha), false,
+            { mat -> modelBuilder.createSphere(radius * 2, radius * 2, radius * 2, sw, sh, mat, attrs) },
             color, null, gloss, emissive, alpha)
         return add(group, m, x, y, z, rx, ry, rz, sx, sy, sz, radius * maxOf(sx, sy, sz))
     }
@@ -321,16 +387,29 @@ class AssetBuilder : Disposable {
         group: AssetGroup, profile: List<LathePoint>,
         x: Float, y: Float, z: Float, color: Color,
         rx: Float = 0f, ry: Float = 0f, rz: Float = 0f,
-        segments: Int = 20, tex: String? = null, gloss: Boolean = false,
+        segments: Int = 16, tex: String? = null, gloss: Boolean = false,
         emissive: Boolean = false, alpha: Float = 1f,
         sx: Float = 1f, sy: Float = 1f, sz: Float = 1f
     ): AssetPart {
-        val dims = profile.joinToString(";") { "${it.y},${it.rx},${it.rz},${it.z},${it.x}" } + "|$segments"
+        // v8: cap segmen lathe di 16 (dulu sampai 28 untuk torso/kepala);
+        // normal profil halus menjaga siluet tetap natural dari dekat.
+        val seg = segments.coerceIn(8, 16)
+        val dims = profile.joinToString(";") { "${it.y},${it.rx},${it.rz},${it.z},${it.x}" } + "|$seg"
         val m = model(keyOf("lathe", dims, color, tex, gloss, emissive, alpha), false,
-            { mat -> createLathe(profile, segments, mat) },
+            { mat -> createLathe(profile, seg, mat) },
             color, tex, gloss, emissive, alpha)
-        val radius = profile.maxOf { maxOf(it.rx, it.rz) }
-        return add(group, m, x, y, z, rx, ry, rz, sx, sy, sz, radius)
+        // Radius efektif dari pivot: titik profil terjauh (memperhitungkan
+        // panjang anggota tubuh, bukan hanya ketebalannya), supaya LOD tidak
+        // menghilangkan kaki/lengan/torso yang ramping tapi panjang.
+        var radius = 0.01f
+        for (pt in profile) {
+            val r = kotlin.math.sqrt(
+                maxOf(pt.rx, pt.rz) * maxOf(pt.rx, pt.rz) + pt.y * pt.y +
+                    pt.x * pt.x + pt.z * pt.z
+            )
+            if (r > radius) radius = r
+        }
+        return add(group, m, x, y, z, rx, ry, rz, sx, sy, sz, radius * maxOf(sx, sy, sz))
     }
 
     private fun createLathe(profile: List<LathePoint>, segments: Int, material: Material): Model {
@@ -399,10 +478,11 @@ class AssetBuilder : Disposable {
         group: AssetGroup, radius: Float, height: Float,
         x: Float, y: Float, z: Float, color: Color,
         rx: Float = 0f, ry: Float = 0f, rz: Float = 0f,
-        divisions: Int = 18, emissive: Boolean = false
+        divisions: Int = 12, emissive: Boolean = false
     ): AssetPart {
-        val m = model(keyOf("cone", "$radius,$height,$divisions", color, null, false, emissive, 1f), false,
-            { mat -> modelBuilder.createCone(radius * 2, height, radius * 2, divisions, mat, attrs) },
+        val div = divisions.coerceIn(6, if (radius > 0.9f) 18 else 14)
+        val m = model(keyOf("cone", "$radius,$height,$div", color, null, false, emissive, 1f), false,
+            { mat -> modelBuilder.createCone(radius * 2, height, radius * 2, div, mat, attrs) },
             color, null, false, emissive, 1f)
         return add(group, m, x, y, z, rx, ry, rz, 1f, 1f, 1f,
             kotlin.math.sqrt(radius * radius + height * height * 0.25f))
@@ -417,7 +497,7 @@ class AssetBuilder : Disposable {
     ): AssetPart {
         val totalHeight = height.coerceAtLeast(radius * 2f + 0.02f)
         val m = model(keyOf("cap", "$radius,$totalHeight", color, null, gloss, false, 1f), false,
-            { mat -> modelBuilder.createCapsule(radius, totalHeight, 14, mat, attrs) },
+            { mat -> modelBuilder.createCapsule(radius, totalHeight, 10, mat, attrs) },
             color, null, gloss, false, 1f)
         return add(group, m, x, y, z, rx, ry, rz, sx, sy, sz, radius + height * 0.5f)
     }
@@ -436,7 +516,7 @@ class AssetBuilder : Disposable {
         val phi = Math.toDegrees(kotlin.math.asin((-n.x).coerceIn(-1f, 1f)).toDouble()).toFloat()
         val theta = Math.toDegrees(kotlin.math.atan2(n.z.toDouble(), n.y.toDouble())).toFloat()
         return cylinder(group, radius, len, mid.x, mid.y, mid.z, color,
-            rx = theta, rz = phi, divisions = 10, gloss = gloss)
+            rx = theta, rz = phi, divisions = 8, gloss = gloss)
     }
 
     override fun dispose() {

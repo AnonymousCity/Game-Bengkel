@@ -76,6 +76,9 @@ class BulletPhysicsWorld(
         motionStates.add(motionState)
         bodies.add(body)
         dynamicsWorld.addRigidBody(body)
+        // v8: AABB broadphase diperbarui saat body statis ditambah, supaya
+        // rayTest langsung valid tanpa stepSimulation per frame (lihat step).
+        dynamicsWorld.updateAabbs()
         return body
     }
 
@@ -101,9 +104,21 @@ class BulletPhysicsWorld(
         }
     }
 
+    /**
+     * v8: SENGAJA no-op. Semua body di dunia ini statis (massa 0,
+     * CF_STATIC_OBJECT, lihat addStaticBox — satu-satunya cara menambah
+     * body) dan fisika hanya dipakai untuk raycast (tabrakan pemain di
+     * FirstPersonController + interaksi). Tidak ada body dinamis yang
+     * perlu diintegrasikan, jadi stepSimulation per frame hanya membakar
+     * CPU di HP kelas bawah. AABB broadphase sudah diperbarui di
+     * addStaticBox, sehingga rayTest tetap benar tanpa step.
+     * API dipertahankan supaya pemanggil lama (GameScreen) tidak rusak;
+     * panggilan step() boleh dihapus, tapi membiarkannya juga aman/gratis.
+     * Bila suatu saat body dinamis ditambahkan, kembalikan stepSimulation
+     * di sini.
+     */
     fun step(delta: Float) {
-        val clampedDelta = delta.coerceAtMost(0.05f)
-        dynamicsWorld.stepSimulation(clampedDelta, 3, 1f / 60f)
+        // no-op, lihat KDoc di atas.
     }
 
     override fun dispose() {

@@ -42,15 +42,17 @@ class ToastState {
 
 /** Margin kontrol sentuh dari tepi viewport UI 1280x720. */
 object HudLayout {
-    // Analog dinaikkan/digeser dari sudut: total margin kiri & bawah
-    // 72px (root pad 16 + pad sel 56), nyaman untuk jempol dan tidak
-    // menempel tepi seperti sebelumnya (44/40px).
-    const val JOYSTICK_PAD_LEFT = 56f
-    const val JOYSTICK_PAD_BOTTOM = 56f
+    // v8: analog digeser lebih ke kanan & naik sedikit dari v7 (total
+    // margin 72/72) atas permintaan pengguna: total margin kiri ~104px
+    // (root pad 16 + pad sel 88) dan bawah ~92px (16 + 76), supaya
+    // jempol kiri tidak terlalu menempel sudut layar.
+    const val JOYSTICK_PAD_LEFT = 88f
+    const val JOYSTICK_PAD_BOTTOM = 76f
     const val JOYSTICK_SIZE = 152f
-    // Tombol kanan seimbang: margin kanan 56, bawah 72 total.
-    const val ACTION_PAD_RIGHT = 40f
-    const val ACTION_PAD_BOTTOM = 56f
+    // Tombol aksi kanan seimbang dengan analog v8: margin kanan total
+    // 88px (16 + 72), margin bawah sama dengan analog (total 92px).
+    const val ACTION_PAD_RIGHT = 72f
+    const val ACTION_PAD_BOTTOM = 76f
     const val ROOT_PAD = 16f
 
     val joystickMarginLeft: Float get() = ROOT_PAD + JOYSTICK_PAD_LEFT

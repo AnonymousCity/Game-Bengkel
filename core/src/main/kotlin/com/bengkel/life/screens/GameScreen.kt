@@ -9,6 +9,8 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.PerspectiveCamera
 import com.badlogic.gdx.graphics.Pixmap
+import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.glutils.FrameBuffer
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.TextureRegion
@@ -20,6 +22,7 @@ import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.Touchable
+import com.badlogic.gdx.scenes.scene2d.ui.Container
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
@@ -104,66 +107,151 @@ class GameScreen(
     private val btnFont: BitmapFont = GameFont.create(20f)
 
     private val textures = mutableListOf<Texture>()
-    private fun solid(color: Color): Texture {
+
+    // Cache tekstur/drawable tema: dibuat sekali, dipakai ulang semua panel.
+    // Sebelumnya roundedDrawable()/solid() membuat tekstur GPU baru tiap
+    // rebuild panel (bocor + alokasi). Kini kunci warna+radius -> cache.
+    private val textureCache = mutableMapOf<String, Texture>()
+    private val drawableCache = mutableMapOf<String, NinePatchDrawable>()
+
+    private fun colorKey(c: Color): String =
+        "${(c.r * 255).toInt()},${(c.g * 255).toInt()},${(c.b * 255).toInt()},${(c.a * 255).toInt()}"
+
+    private fun darken(c: Color, f: Float): Color =
+        Color(c.r * f, c.g * f, c.b * f, c.a)
+
+    private fun lighten(c: Color, f: Float): Color = Color(
+        c.r + (1f - c.r) * f, c.g + (1f - c.g) * f, c.b + (1f - c.b) * f, c.a
+    )
+
+    private fun cachedTexture(key: String, make: () -> Texture): Texture =
+        textureCache.getOrPut(key) { make().also { textures.add(it) } }
+
+    private fun solid(color: Color): Texture = cachedTexture("s" + colorKey(color)) {
         val pixmap = Pixmap(4, 4, Pixmap.Format.RGBA8888).apply { setColor(color); fill() }
-        return Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
+        Texture(pixmap).also { pixmap.dispose() }
     }
-    private fun circle(size: Int, color: Color): Texture {
-        val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888).apply {
-            setColor(Color.CLEAR); fill()
-            setColor(color)
-            fillCircle(size / 2, size / 2, size / 2 - 2)
+
+    private fun circle(size: Int, color: Color): Texture =
+        cachedTexture("c$size:" + colorKey(color)) {
+            val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888).apply {
+                setColor(Color.CLEAR); fill()
+                // Cincin aksen terang di tepi + isi warna: tombol bundar modern.
+                setColor(lighten(color, 0.35f))
+                fillCircle(size / 2, size / 2, size / 2 - 2)
+                setColor(color)
+                fillCircle(size / 2, size / 2, size / 2 - 7)
+            }
+            Texture(pixmap).also { pixmap.dispose() }
         }
-        return Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
+
+    /** Isi persegi membulat pada pixmap (untuk kartu gradasi + border). */
+    private fun fillRoundedRect(pixmap: Pixmap, x: Int, y: Int, w: Int, h: Int, r: Int) {
+        val rr = r.coerceAtMost(minOf(w, h) / 2)
+        pixmap.fillRectangle(x + rr, y, w - rr * 2, h)
+        pixmap.fillRectangle(x, y + rr, w, h - rr * 2)
+        pixmap.fillCircle(x + rr, y + rr, rr)
+        pixmap.fillCircle(x + w - rr, y + rr, rr)
+        pixmap.fillCircle(x + rr, y + h - rr, rr)
+        pixmap.fillCircle(x + w - rr, y + h - rr, rr)
     }
 
     /** Tekstur persegi membulat untuk UI textdraw (frame HP, ikon, kartu). */
-    private fun rounded(color: Color, radius: Int = 18): Texture {
-        val size = 96
-        val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888).apply {
-            setColor(Color.CLEAR); fill()
-            setColor(color)
-            fillRectangle(radius, 0, size - radius * 2, size)
-            fillRectangle(0, radius, size, size - radius * 2)
-            fillCircle(radius, radius, radius)
-            fillCircle(size - radius, radius, radius)
-            fillCircle(radius, size - radius, radius)
-            fillCircle(size - radius, size - radius, radius)
+    private fun rounded(color: Color, radius: Int = 18): Texture =
+        cachedTexture("r$radius:" + colorKey(color)) {
+            val size = 96
+            val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888).apply {
+                setColor(Color.CLEAR); fill()
+                setColor(color)
+                fillRoundedRect(this, 0, 0, size, size, radius)
+            }
+            Texture(pixmap).also { pixmap.dispose() }
         }
-        return Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
-    }
 
     /** Wallpaper HP gradasi vertikal. */
-    private fun gradient(top: Color, bottom: Color): Texture {
-        val h = 256
-        val pixmap = Pixmap(4, h, Pixmap.Format.RGBA8888)
-        for (y in 0 until h) {
-            val t = y.toFloat() / h
-            pixmap.setColor(
-                top.r + (bottom.r - top.r) * t,
-                top.g + (bottom.g - top.g) * t,
-                top.b + (bottom.b - top.b) * t, 1f
-            )
-            pixmap.fillRectangle(0, y, 4, 1)
+    private fun gradient(top: Color, bottom: Color): Texture =
+        cachedTexture("g" + colorKey(top) + ">" + colorKey(bottom)) {
+            val h = 256
+            val pixmap = Pixmap(4, h, Pixmap.Format.RGBA8888)
+            for (y in 0 until h) {
+                val t = y.toFloat() / h
+                pixmap.setColor(
+                    top.r + (bottom.r - top.r) * t,
+                    top.g + (bottom.g - top.g) * t,
+                    top.b + (bottom.b - top.b) * t, 1f
+                )
+                pixmap.fillRectangle(0, y, 4, 1)
+            }
+            Texture(pixmap).also { pixmap.dispose() }
         }
-        return Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
-    }
 
     /** Drawable membulat nine-patch: sudut tidak tertarik saat diperbesar. */
-    private fun roundedDrawable(color: Color, radius: Int = 18): NinePatchDrawable {
-        val size = radius * 2 + 8
-        val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888).apply {
-            setColor(Color.CLEAR); fill()
-            setColor(color)
-            fillRectangle(radius, 0, size - radius * 2, size)
-            fillRectangle(0, radius, size, size - radius * 2)
-            fillCircle(radius, radius, radius)
-            fillCircle(size - radius, radius, radius)
-            fillCircle(radius, size - radius, radius)
-            fillCircle(size - radius, size - radius, radius)
+    private fun roundedDrawable(color: Color, radius: Int = 18): NinePatchDrawable =
+        drawableCache.getOrPut("rd$radius:" + colorKey(color)) {
+            val size = radius * 2 + 8
+            val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888).apply {
+                setColor(Color.CLEAR); fill()
+                setColor(color)
+                fillRoundedRect(this, 0, 0, size, size, radius)
+            }
+            val tex = Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
+            NinePatchDrawable(NinePatch(tex, radius, radius, radius, radius)).apply {
+                minWidth = radius * 2f
+                minHeight = radius * 2f
+            }
         }
-        val tex = Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
-        return NinePatchDrawable(NinePatch(tex, radius, radius, radius, radius))
+
+    /**
+     * Kartu/tombol modern: gradasi vertikal (atau horizontal) membulat
+     * dengan garis tepi tipis. Nine-patch di-cache per kombinasi warna.
+     */
+    private fun gradientRoundedDrawable(
+        top: Color, bottom: Color, border: Color, radius: Int = 20,
+        horizontal: Boolean = false
+    ): NinePatchDrawable {
+        val key = "gr$radius:${if (horizontal) "h" else "v"}:" +
+            colorKey(top) + ">" + colorKey(bottom) + ">" + colorKey(border)
+        return drawableCache.getOrPut(key) {
+            // Gambar per piksel dengan SDF persegi membulat: gradasi +
+            // cincin border 2,5px mengikuti lengkung sudut dengan bersih.
+            // Sekali per kombinasi warna (di-cache), 128x128 piksel.
+            val size = 128
+            val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888)
+            pixmap.blending = Pixmap.Blending.None
+            pixmap.setColor(Color.CLEAR); pixmap.fill()
+            val half = size / 2f
+            val r = radius.toFloat()
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    val qx = kotlin.math.abs(x + 0.5f - half) - (half - r)
+                    val qy = kotlin.math.abs(y + 0.5f - half) - (half - r)
+                    val ax = maxOf(qx, 0f); val ay = maxOf(qy, 0f)
+                    val dist = kotlin.math.sqrt(ax * ax + ay * ay) +
+                        minOf(maxOf(qx, qy), 0f) - r
+                    if (dist > 0f) continue
+                    if (dist > -2.5f && border.a > 0f) {
+                        pixmap.setColor(border)
+                    } else {
+                        val t = (if (horizontal) x else y).toFloat() / size
+                        pixmap.setColor(
+                            top.r + (bottom.r - top.r) * t,
+                            top.g + (bottom.g - top.g) * t,
+                            top.b + (bottom.b - top.b) * t,
+                            top.a + (bottom.a - top.a) * t
+                        )
+                    }
+                    pixmap.drawPixel(x, y)
+                }
+            }
+            val tex = Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
+            // Split nine-patch di radius: sudut utuh, tengah gradasi meregang.
+            // minWidth/Height wajib kecil: bawaan nine-patch = ukuran tekstur
+            // penuh (128) sehingga band header/chip jadi raksasa.
+            NinePatchDrawable(NinePatch(tex, radius, radius, radius, radius)).apply {
+                minWidth = radius * 2f
+                minHeight = radius * 2f
+            }
+        }
     }
 
     private val panelTex = solid(Color(0.05f, 0.07f, 0.10f, 0.78f))
@@ -172,27 +260,101 @@ class GameScreen(
     private val slotTex = solid(Color(0.16f, 0.20f, 0.27f, 0.95f))
     private val slotSelTex = solid(Color(0.85f, 0.50f, 0.10f, 0.98f))
 
+    // ---- Tema dialog modern v8 (satu set drawable, semua panel) ----
+    // Kartu gradasi gelap membulat + border teal redup.
+    private val themeCard = gradientRoundedDrawable(
+        Color(0.11f, 0.15f, 0.22f, 0.98f), Color(0.05f, 0.07f, 0.11f, 0.98f),
+        Color(0.20f, 0.55f, 0.58f, 0.85f), 22
+    )
+    // Kartu dalam (baris toko, rekap, detail): sedikit lebih terang.
+    private val themeCardAlt = gradientRoundedDrawable(
+        Color(0.16f, 0.21f, 0.30f, 0.97f), Color(0.09f, 0.12f, 0.18f, 0.97f),
+        Color(0.28f, 0.38f, 0.50f, 0.80f), 16
+    )
+    // Band header: gradasi horizontal oranye gelap -> teal gelap.
+    private val themeHeader = gradientRoundedDrawable(
+        Color(0.42f, 0.22f, 0.07f, 0.98f), Color(0.06f, 0.24f, 0.28f, 0.98f),
+        Color(0.95f, 0.55f, 0.15f, 0.90f), 16, horizontal = true
+    )
+    private val themeShadow = roundedDrawable(Color(0f, 0f, 0f, 0.38f), 22)
+    private val chipOrange = gradientRoundedDrawable(
+        Color(0.98f, 0.60f, 0.16f, 1f), Color(0.82f, 0.42f, 0.07f, 1f),
+        Color(1f, 0.78f, 0.42f, 1f), 12
+    )
+    private val chipTeal = gradientRoundedDrawable(
+        Color(0.14f, 0.62f, 0.66f, 1f), Color(0.07f, 0.42f, 0.48f, 1f),
+        Color(0.45f, 0.88f, 0.90f, 1f), 12
+    )
+    private val chipDark = gradientRoundedDrawable(
+        Color(0.22f, 0.28f, 0.38f, 0.97f), Color(0.12f, 0.16f, 0.24f, 0.97f),
+        Color(0.40f, 0.52f, 0.68f, 0.85f), 12
+    )
+    private val dividerDrawable = gradientRoundedDrawable(
+        Color(0.95f, 0.55f, 0.15f, 0.85f), Color(0.15f, 0.65f, 0.68f, 0.85f),
+        Color(0f, 0f, 0f, 0f), 2, horizontal = true
+    )
+    private val dimDrawable = TextureRegionDrawable(
+        TextureRegion(solid(Color(0f, 0f, 0f, 0.48f)))
+    )
+    private val dimSoftDrawable = TextureRegionDrawable(
+        TextureRegion(solid(Color(0f, 0f, 0f, 0.35f)))
+    )
+    private val infoCardDrawable = gradientRoundedDrawable(
+        Color(0.10f, 0.14f, 0.20f, 0.80f), Color(0.05f, 0.07f, 0.11f, 0.80f),
+        Color(0.20f, 0.55f, 0.58f, 0.70f), 16
+    )
+    private val toastCardDrawable = gradientRoundedDrawable(
+        Color(0.13f, 0.18f, 0.26f, 0.94f), Color(0.06f, 0.09f, 0.14f, 0.94f),
+        Color(0.95f, 0.55f, 0.15f, 0.90f), 16
+    )
+    private val scrollStyle = ScrollPane.ScrollPaneStyle().apply {
+        vScroll = roundedDrawable(Color(1f, 1f, 1f, 0.14f), 5)
+        vScrollKnob = gradientRoundedDrawable(
+            Color(0.14f, 0.62f, 0.66f, 0.95f), Color(0.07f, 0.42f, 0.48f, 0.95f),
+            Color(0.45f, 0.88f, 0.90f, 0.95f), 5
+        )
+    }
+
     /** Label tombol selalu wrap & di tengah: teks panjang tidak keluar tombol. */
     private fun TextButton.wrapLabel(): TextButton = apply {
         label.setWrap(true)
         label.setAlignment(Align.center)
     }
 
-    private fun btnStyle(tex: Texture, font: BitmapFont = btnFont) =
-        TextButton.TextButtonStyle(
-            TextureRegionDrawable(TextureRegion(tex)),
-            TextureRegionDrawable(TextureRegion(tex)), null, font
-        ).apply { fontColor = Color.WHITE }
+    private fun btnStyle(
+        tex: Texture, font: BitmapFont = btnFont, downTex: Texture = tex
+    ) = TextButton.TextButtonStyle(
+        TextureRegionDrawable(TextureRegion(tex)),
+        TextureRegionDrawable(TextureRegion(downTex)), null, font
+    ).apply {
+        fontColor = Color.WHITE
+        downFontColor = Color(1f, 0.92f, 0.80f, 1f)
+    }
 
-    private val styleBlue = btnStyle(solid(Color(0.16f, 0.42f, 0.70f, 0.95f)))
-    private val styleDark = btnStyle(solid(Color(0.20f, 0.24f, 0.32f, 0.95f)))
-    private val styleGreen = btnStyle(solid(Color(0.13f, 0.55f, 0.28f, 0.97f)))
-    private val styleRed = btnStyle(solid(Color(0.68f, 0.20f, 0.16f, 0.97f)))
-    private val styleOrange = btnStyle(solid(Color(0.88f, 0.48f, 0.10f, 0.97f)))
-    private val styleOrangeSmall = btnStyle(solid(Color(0.88f, 0.48f, 0.10f, 0.97f)), smallFont)
-    private val stylePhoneSmall = btnStyle(solid(Color(0.16f, 0.42f, 0.70f, 0.95f)), smallFont)
-    private val styleSlot = btnStyle(slotTex, smallFont)
-    private val styleSlotSel = btnStyle(slotSelTex, smallFont)
+    /** Tombol modern: gradasi membulat, keadaan ditekan lebih gelap. */
+    private fun themedBtnStyle(base: Color, font: BitmapFont = btnFont): TextButton.TextButtonStyle {
+        val up = gradientRoundedDrawable(
+            lighten(base, 0.22f), darken(base, 0.82f), lighten(base, 0.45f), 12
+        )
+        val down = gradientRoundedDrawable(
+            darken(base, 0.72f), darken(base, 0.48f), darken(base, 0.85f), 12
+        )
+        return TextButton.TextButtonStyle(up, down, null, font).apply {
+            fontColor = Color.WHITE
+            downFontColor = Color(1f, 0.92f, 0.80f, 1f)
+        }
+    }
+
+    private val styleBlue = themedBtnStyle(Color(0.16f, 0.42f, 0.70f, 0.97f))
+    private val styleDark = themedBtnStyle(Color(0.23f, 0.29f, 0.40f, 0.97f))
+    private val styleGreen = themedBtnStyle(Color(0.13f, 0.55f, 0.28f, 0.97f))
+    private val styleRed = themedBtnStyle(Color(0.68f, 0.20f, 0.16f, 0.97f))
+    private val styleOrange = themedBtnStyle(Color(0.88f, 0.48f, 0.10f, 0.97f))
+    private val styleTeal = themedBtnStyle(Color(0.10f, 0.52f, 0.56f, 0.97f))
+    private val styleOrangeSmall = themedBtnStyle(Color(0.88f, 0.48f, 0.10f, 0.97f), smallFont)
+    private val stylePhoneSmall = themedBtnStyle(Color(0.16f, 0.42f, 0.70f, 0.97f), smallFont)
+    private val styleSlot = themedBtnStyle(Color(0.20f, 0.26f, 0.36f, 0.97f), smallFont)
+    private val styleSlotSel = themedBtnStyle(Color(0.88f, 0.50f, 0.10f, 0.98f), smallFont)
 
     private val labelStyle = Label.LabelStyle(hudFont, Color.WHITE)
     private val smallStyle = Label.LabelStyle(smallFont, Color(0.88f, 0.92f, 0.97f, 1f))
@@ -200,6 +362,12 @@ class GameScreen(
     private val promptStyle = Label.LabelStyle(hudFont, Color(1f, 0.86f, 0.35f, 1f))
     private val greenStyle = Label.LabelStyle(hudFont, Color(0.45f, 0.95f, 0.55f, 1f))
     private val redStyle = Label.LabelStyle(hudFont, Color(1f, 0.55f, 0.45f, 1f))
+    private val smallRedStyle = Label.LabelStyle(smallFont, Color(1f, 0.55f, 0.45f, 1f))
+    private val toastStyle = Label.LabelStyle(smallFont, Color(1f, 0.90f, 0.55f, 1f))
+    private val phoneTitleStyle = Label.LabelStyle(hudFont, Color(1f, 0.90f, 0.55f, 1f))
+    private val chipLabelStyle = Label.LabelStyle(smallFont, Color.WHITE)
+    private val whiteTitleStyle = Label.LabelStyle(titleFont, Color.WHITE)
+    private val notifTextStyle = Label.LabelStyle(smallFont, Color(0.10f, 0.14f, 0.22f, 1f))
 
     private val touchpad: Touchpad
     private val interactButton: TextButton
@@ -221,6 +389,18 @@ class GameScreen(
     private val toastPanel = Table()
     private val objectiveFont: BitmapFont = GameFont.create(15f)
     private val compactFont: BitmapFont = GameFont.create(15f)
+    // Style HUD di-cache: refreshHudText tidak mengalokasi LabelStyle baru.
+    private val compactYellowStyle = Label.LabelStyle(compactFont, Color(1f, 0.86f, 0.35f, 1f))
+    private val compactWhiteStyle = Label.LabelStyle(compactFont, Color(0.88f, 0.92f, 0.97f, 1f))
+    private val compactGreenStyle = Label.LabelStyle(compactFont, Color(0.45f, 0.95f, 0.55f, 1f))
+    private val compactRedStyle = Label.LabelStyle(compactFont, Color(1f, 0.55f, 0.45f, 1f))
+    private val objectiveNormalStyle = Label.LabelStyle(objectiveFont, Color(0.88f, 0.92f, 0.97f, 1f))
+    private val objectiveDoneStyle = Label.LabelStyle(objectiveFont, Color(0.55f, 0.90f, 0.60f, 1f))
+    private val objectiveUrgentStyle = Label.LabelStyle(objectiveFont, Color(1f, 0.60f, 0.50f, 1f))
+    private val phoneIconLabelStyle = Label.LabelStyle(objectiveFont, Color.WHITE)
+    private val phoneIconBadgeStyle = Label.LabelStyle(objectiveFont, Color(1f, 0.65f, 0.45f, 1f))
+    private val fpsPanel = Table()
+    private val fpsLabel = Label("", compactWhiteStyle).apply { setAlignment(Align.center) }
     private val dialogueOverlay: Table
     private val dialogueSpeakerLabel: Label
     private val dialogueTextLabel: Label
@@ -232,6 +412,8 @@ class GameScreen(
     private var isNameOpen = false
     private val pauseContentTable = Table()
     private var pauseShowSettings = false
+    private var pauseScrollPane: ScrollPane? = null
+    private var pauseSettingsScrollY = 0f
     private var phoneShowHome = true
     private val phoneClockLabel: Label
     private val managementOverlay: Table
@@ -259,6 +441,17 @@ class GameScreen(
     private var selectedSlot: Int = -1
     private var currentLocation: CityLocation = CityLocation.BENGKEL_UTAMA
     private var hudRefreshTimer = 0f
+    private var lastWorkshopOpen: Boolean? = null
+
+    // Skala resolusi: render 3D ke framebuffer lebih kecil lalu blit.
+    private val blitBatch = SpriteBatch()
+    private var frameBuffer: FrameBuffer? = null
+    private var fboRegion: TextureRegion? = null
+    private var fboFailed = false
+
+    // FPS counter: rata-rata jendela 0,5 detik (update 2x/detik).
+    private var fpsFrames = 0
+    private var fpsWindowSeconds = 0f
 
     private val anyOverlayOpen: Boolean
         get() = isManagementOpen || isPhoneOpen || isInventoryOpen || isShopOpen || isPaused || isDialogueOpen || isNameOpen
@@ -272,7 +465,7 @@ class GameScreen(
         world3D.setWorkshopOpenVisual(serviceSystem.isWorkshopOpen)
 
         val touchpadStyle = Touchpad.TouchpadStyle(
-            TextureRegionDrawable(TextureRegion(circle(200, Color(1f, 1f, 1f, 0.20f)))),
+            TextureRegionDrawable(TextureRegion(circle(200, Color(0.08f, 0.13f, 0.20f, 0.42f)))),
             TextureRegionDrawable(TextureRegion(circle(80, Color(0.95f, 0.55f, 0.15f, 0.90f))))
         )
         touchpad = Touchpad(12f, touchpadStyle)
@@ -284,12 +477,12 @@ class GameScreen(
         jobLabel = Label("", smallStyle).apply { setWrap(true) }
         targetPromptLabel = Label("+", promptStyle).apply { setAlignment(Align.center) }
         // Toast mulai kosong/tersembunyi: tidak ada pesan simpan saat masuk game.
-        logLabel = Label("", Label.LabelStyle(smallFont, Color(1f, 0.86f, 0.35f, 1f))).apply { setWrap(true) }
+        logLabel = Label("", toastStyle).apply { setWrap(true) }
         phoneStatusLabel = Label("", smallStyle).apply { setWrap(true) }
-        phoneTitleLabel = Label("HP", Label.LabelStyle(hudFont, Color(1f, 0.86f, 0.35f, 1f)))
+        phoneTitleLabel = Label("HP", phoneTitleStyle)
         phoneClockLabel = Label("", smallStyle)
-        objectiveLabels = List(6) { Label("", Label.LabelStyle(objectiveFont, Color(0.88f, 0.92f, 0.97f, 1f))).apply { setWrap(true) } }
-        objectiveTitleLabel = Label("— TUJUAN —", Label.LabelStyle(compactFont, Color(1f, 0.86f, 0.35f, 1f)))
+        objectiveLabels = List(6) { Label("", objectiveNormalStyle).apply { setWrap(true) } }
+        objectiveTitleLabel = Label("TUJUAN HARI INI", compactYellowStyle)
         dialogueSpeakerLabel = Label("", titleStyle)
         dialogueTextLabel = Label("", labelStyle).apply { setWrap(true) }
         val nameFieldStyle = TextField.TextFieldStyle().apply {
@@ -306,7 +499,7 @@ class GameScreen(
                 if (key == '\n' || key == '\r') confirmPlayerName()
             }
         }
-        nameErrorLabel = Label("", Label.LabelStyle(smallFont, Color(1f, 0.55f, 0.45f, 1f)))
+        nameErrorLabel = Label("", smallRedStyle)
         dialogueButton = TextButton("LANJUT  >", styleOrange).wrapLabel().apply {
             addListener(object : ChangeListener() {
                 override fun changed(event: ChangeEvent?, actor: Actor?) = advanceDialogue()
@@ -328,7 +521,10 @@ class GameScreen(
 
         interactButton = TextButton(
             "AKSI",
-            btnStyle(circle(120, Color(0.16f, 0.68f, 0.34f, 0.92f)))
+            btnStyle(
+                circle(120, Color(0.16f, 0.68f, 0.34f, 0.92f)), btnFont,
+                circle(120, Color(0.09f, 0.42f, 0.20f, 0.95f))
+            )
         ).apply {
             addListener(object : ChangeListener() {
                 override fun changed(event: ChangeEvent?, actor: Actor?) {
@@ -339,7 +535,10 @@ class GameScreen(
         // Tombol LARI: tahan untuk lari, lepas untuk jalan biasa
         sprintButton = TextButton(
             "LARI",
-            btnStyle(circle(100, Color(0.90f, 0.50f, 0.12f, 0.92f)), smallFont)
+            btnStyle(
+                circle(100, Color(0.90f, 0.50f, 0.12f, 0.92f)), smallFont,
+                circle(100, Color(0.58f, 0.30f, 0.06f, 0.95f))
+            )
         ).apply {
             addListener(object : InputListener() {
                 override fun touchDown(event: InputEvent?, x: Float, y: Float, pointer: Int, button: Int): Boolean {
@@ -356,16 +555,16 @@ class GameScreen(
         // Semua baris tersusun menurun dalam satu panel sempit di kiri atas,
         // tidak memanjang ke samping dan tidak menutupi joystick/tombol.
         // Panel ringkas kiri atas: sempit, font kecil terbaca, tidak mendominasi layar
-        clockLabel.style = Label.LabelStyle(compactFont, Color(1f, 0.86f, 0.35f, 1f))
-        moneyLabel.style = Label.LabelStyle(compactFont, Color(0.88f, 0.92f, 0.97f, 1f))
-        levelLabel.style = Label.LabelStyle(compactFont, Color(0.88f, 0.92f, 0.97f, 1f))
-        statusLabel.style = Label.LabelStyle(compactFont, Color(0.45f, 0.95f, 0.55f, 1f))
+        clockLabel.style = compactYellowStyle
+        moneyLabel.style = compactWhiteStyle
+        levelLabel.style = compactWhiteStyle
+        statusLabel.style = compactGreenStyle
         rebuildInfoPanel()
 
         val topRight = Table().apply {
-            add(phoneButton).size(78f, 46f).padRight(7f)
-            add(tasButton).size(78f, 46f).padRight(7f)
-            add(manageButton).size(112f, 46f).row()
+            add(phoneButton).size(74f, 46f).padRight(7f)
+            add(tasButton).size(74f, 46f).padRight(7f)
+            add(manageButton).size(124f, 46f).row()
             add(openCloseButton).colspan(3).fillX().height(48f).padTop(7f).row()
             add(pauseButton).colspan(3).fillX().height(42f).padTop(7f).row()
         }
@@ -393,6 +592,23 @@ class GameScreen(
         rootTable.add(bottomBar).fillX().colspan(2).bottom()
         hudStage.addActor(rootTable)
 
+        // Chip FPS kecil di atas-tengah (di bawah overlay agar tertutup dim).
+        fpsPanel.apply {
+            touchable = Touchable.disabled
+            setFillParent(true)
+            align(Align.top)
+            padTop(10f)
+            val chip = Table().apply {
+                touchable = Touchable.disabled
+                background = chipDark
+                pad(4f, 14f, 4f, 14f)
+                add(fpsLabel)
+            }
+            add(chip).top()
+            isVisible = GameSettings.showFps
+        }
+        hudStage.addActor(fpsPanel)
+
         managementOverlay = buildManagementOverlay().apply { isVisible = false }
         hudStage.addActor(managementOverlay)
         phoneOverlay = buildPhoneOverlay().apply { isVisible = false }
@@ -414,15 +630,24 @@ class GameScreen(
             touchable = Touchable.disabled
             setFillParent(true)
             align(Align.bottomLeft)
-            padLeft(72f).padBottom(238f)
+            // Di atas analog baru (margin HudLayout) agar tidak menutupinya.
+            padLeft(HudLayout.joystickMarginLeft)
+            padBottom(
+                HudLayout.joystickMarginBottom + HudLayout.JOYSTICK_SIZE + 14f
+            )
             isVisible = false
             val card = Table().apply {
                 touchable = Touchable.disabled
-                background = roundedDrawable(Color(0.05f, 0.07f, 0.10f, 0.85f), 14)
-                pad(7f, 13f, 7f, 13f)
-                add(logLabel).width(420f).left()
+                background = toastCardDrawable
+                pad(8f, 12f, 8f, 14f)
+                val mark = Table().apply {
+                    background = chipOrange
+                    add(Label("!", chipLabelStyle).apply { setAlignment(Align.center) })
+                }
+                add(mark).size(30f, 30f).padRight(10f)
+                add(logLabel).width(400f).left()
             }
-            add(card).left().bottom()
+            add(shadowWrap(card)).left().bottom()
         }
         hudStage.addActor(toastPanel)
         // Awal permainan: isi nama karakter dulu, lalu berbincang dengan Paman
@@ -514,8 +739,8 @@ class GameScreen(
      */
     private fun rebuildInfoPanel() {
         infoPanel.clearChildren()
-        infoPanel.background = roundedDrawable(Color(0.05f, 0.07f, 0.10f, 0.72f), 14)
-        infoPanel.pad(7f, 11f, 7f, 11f)
+        infoPanel.background = infoCardDrawable
+        infoPanel.pad(8f, 10f, 8f, 10f)
         val toggle = TextButton(if (objectiveMinimized) "+" else "—", styleDark).apply {
             label.setAlignment(Align.center)
             addListener(object : ChangeListener() {
@@ -527,15 +752,20 @@ class GameScreen(
                 }
             })
         }
-        val header = Table()
-        header.add(clockLabel).width(if (objectiveMinimized) 196f else 202f).left().expandX()
-        header.add(toggle).size(38f, 32f).right()
+        // Band header mini: jam di kiri, tombol minimize pill di kanan.
+        val header = Table().apply {
+            background = themeHeader
+            pad(3f, 8f, 3f, 4f)
+        }
+        header.add(clockLabel).width(if (objectiveMinimized) 188f else 194f).left().expandX()
+        header.add(toggle).size(38f, 30f).right()
         infoPanel.add(header).width(242f).left().row()
-        infoPanel.add(statusLabel).width(242f).left().padTop(2f).row()
+        infoPanel.add(statusLabel).width(242f).left().padTop(4f).row()
         if (!objectiveMinimized) {
             infoPanel.add(moneyLabel).width(242f).left().padTop(1f).row()
             infoPanel.add(levelLabel).width(242f).left().padTop(1f).row()
-            infoPanel.add(objectiveTitleLabel).width(242f).left().padTop(3f).row()
+            infoPanel.add(divider()).width(242f).height(2f).padTop(5f).padBottom(3f).row()
+            infoPanel.add(objectiveTitleLabel).width(242f).left().row()
             for (label in objectiveLabels) {
                 infoPanel.add(label).width(242f).left().padTop(1f).row()
             }
@@ -543,19 +773,133 @@ class GameScreen(
         infoPanel.invalidateHierarchy()
     }
 
+    /**
+     * Terapkan semua pengaturan grafis langsung: jarak kamera/culling,
+     * detail NPC, kepadatan warga/lalu lintas, pencahayaan, skala
+     * resolusi (FBO), dan visibilitas chip FPS. Batas FPS dibaca tiap
+     * frame di render(), jadi tidak perlu diterapkan di sini.
+     */
     private fun applyQuality() {
         camera.far = GameSettings.cameraFar
         camera.update()
-        val d = GameSettings.cullDistance
+        val d = GameSettings.renderDistance
         world3D.maxRenderDistanceSq = d * d
+        val detail = GameSettings.detailDistance // turunan jarak render (agen A): wajah tetap terbaca jarak dekat
+        world3D.detailDistanceSq = detail * detail
+        world3D.crowdDensity = GameSettings.crowdDensity
+        world3D.npcDetailLevel = GameSettings.npcDetail
+        world3D.lightingQuality = GameSettings.lightingQuality
+        fpsPanel.isVisible = GameSettings.showFps
+        // Skala resolusi berubah: izinkan FBO dicoba lagi / dibuang.
+        fboFailed = false
+        if (GameSettings.resolutionScale >= 0.999f) disposeFrameBuffer()
+    }
+
+    private fun disposeFrameBuffer() {
+        frameBuffer?.dispose()
+        frameBuffer = null
+        fboRegion = null
+    }
+
+    /**
+     * Framebuffer untuk skala resolusi < 100%. Mengembalikan null bila
+     * skala penuh atau FBO gagal dibuat (fallback render langsung,
+     * dicoba lagi hanya setelah pengaturan/resize berubah).
+     */
+    private fun ensureFrameBuffer(): FrameBuffer? {
+        val scale = GameSettings.resolutionScale.coerceIn(0.5f, 1f)
+        if (scale >= 0.999f || fboFailed) return null
+        val targetW = (Gdx.graphics.width * scale).toInt().coerceAtLeast(320)
+        val targetH = (Gdx.graphics.height * scale).toInt().coerceAtLeast(180)
+        val existing = frameBuffer
+        if (existing != null && existing.width == targetW && existing.height == targetH) {
+            return existing
+        }
+        disposeFrameBuffer()
+        return try {
+            val fbo = FrameBuffer(Pixmap.Format.RGBA8888, targetW, targetH, true)
+            frameBuffer = fbo
+            fboRegion = TextureRegion(fbo.colorBufferTexture).apply {
+                flip(false, true) // tekstur FBO terbalik vertikal
+            }
+            fbo
+        } catch (t: Throwable) {
+            fboFailed = true
+            frameBuffer = null
+            fboRegion = null
+            null
+        }
+    }
+
+    /** Gambar dunia 3D, ke FBO berskala bila aktif lalu blit ke layar. */
+    private fun renderWorld3D() {
+        val fbo = ensureFrameBuffer()
+        if (fbo == null) {
+            Gdx.gl.glClearColor(0.14f, 0.17f, 0.22f, 1f)
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
+            modelBatch.begin(camera)
+            world3D.render(modelBatch, camera)
+            modelBatch.end()
+            return
+        }
+        fbo.begin()
+        try {
+            Gdx.gl.glClearColor(0.14f, 0.17f, 0.22f, 1f)
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
+            modelBatch.begin(camera)
+            world3D.render(modelBatch, camera)
+            modelBatch.end()
+        } finally {
+            fbo.end()
+        }
+        // Blit hasil FBO memenuhi layar; UI tetap digambar native sesudahnya.
+        val w = Gdx.graphics.width.toFloat()
+        val h = Gdx.graphics.height.toFloat()
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
+        blitBatch.projectionMatrix.setToOrtho2D(0f, 0f, w, h)
+        blitBatch.begin()
+        fboRegion?.let { blitBatch.draw(it, 0f, 0f, w, h) }
+        blitBatch.end()
+    }
+
+    /** Batasi FPS dengan tidur (bukan busy-wait) sisa waktu frame. */
+    private fun limitFrameRate(frameStartNanos: Long) {
+        val limit = GameSettings.fpsLimit
+        if (limit <= 0) return
+        val targetNanos = 1_000_000_000L / limit
+        var remaining = targetNanos - (System.nanoTime() - frameStartNanos)
+        if (remaining <= 0L) return
+        // Tidur sampai ~1ms sebelum tenggat, lalu yield singkat.
+        val sleepMs = remaining / 1_000_000L - 1L
+        if (sleepMs > 0L) {
+            try { Thread.sleep(sleepMs) } catch (e: InterruptedException) { return }
+        }
+        while (System.nanoTime() - frameStartNanos < targetNanos) {
+            Thread.yield()
+        }
+    }
+
+    /** Perbarui chip FPS 2x/detik dari rata-rata jendela 0,5 detik. */
+    private fun updateFpsCounter(delta: Float) {
+        if (!GameSettings.showFps) return
+        fpsFrames++
+        fpsWindowSeconds += delta
+        if (fpsWindowSeconds >= 0.5f) {
+            val fps = fpsFrames / fpsWindowSeconds
+            val ms = if (fps > 0f) 1000f / fps else 0f
+            fpsLabel.setText("FPS ${fps.toInt()}  •  ${"%.1f".format(ms)} ms")
+            fpsFrames = 0
+            fpsWindowSeconds = 0f
+        }
     }
 
     private fun buildNameOverlay(): Table {
         val card = Table().apply {
-            background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.98f), 22)
-            pad(24f)
+            background = themeCard
+            pad(20f, 24f, 22f, 24f)
         }
-        card.add(Label("SIAPA NAMAMU?", titleStyle)).left().padBottom(8f).row()
+        card.add(modernHeader("HI", Label("SIAPA NAMAMU?", titleStyle)))
+            .width(448f).left().padBottom(14f).row()
         card.add(
             Label(
                 "Kamu baru pulang ke Kota Bengkel untuk melanjutkan bengkel ayahmu.\n" +
@@ -571,10 +915,10 @@ class GameScreen(
         // bawah, jadi kartu tengah akan tertutup saat mengetik nama.
         return Table().apply {
             setFillParent(true)
-            background = TextureRegionDrawable(TextureRegion(solid(Color(0f, 0f, 0f, 0.45f))))
+            background = dimDrawable
             padTop(28f)
             align(Align.top)
-            add(card).top()
+            add(shadowWrap(card)).top()
         }
     }
 
@@ -692,7 +1036,8 @@ class GameScreen(
 
     private fun buildDialogueOverlay(): Table {
         val card = overlayCard(740f)
-        card.add(dialogueSpeakerLabel).left().padBottom(10f).row()
+        card.add(modernHeader("PD", dialogueSpeakerLabel, chipTeal))
+            .fillX().padBottom(12f).row()
         card.add(dialogueTextLabel).width(680f).left().padBottom(16f).row()
         val bottom = Table()
         bottom.add(Label("Ketuk LANJUT untuk melanjutkan obrolan", smallStyle).apply { setWrap(true) }).width(448f).left().expandX()
@@ -701,8 +1046,8 @@ class GameScreen(
         val container = Table().apply {
             setFillParent(true)
             padBottom(30f)
-            background = TextureRegionDrawable(TextureRegion(solid(Color(0f, 0f, 0f, 0.35f))))
-            add(card).bottom()
+            background = dimSoftDrawable
+            add(shadowWrap(card)).bottom()
         }
         return container
     }
@@ -793,15 +1138,59 @@ class GameScreen(
     // ------------------------------------------------------------------
 
     private fun overlayCard(width: Float, bg: Texture = modalTex): Table = Table().apply {
-        background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.98f), 20)
-        pad(20f)
+        background = themeCard
+        pad(18f, 20f, 18f, 20f)
         setSize(width, 0f)
     }
 
+    /** Bayangan lembut: kartu digeser dari tepi kanan-bawah lapisan gelap. */
+    private fun shadowWrap(card: Table): Container<Table> =
+        Container(card).apply {
+            background = themeShadow
+            pad(0f, 0f, 7f, 7f)
+            fill()
+        }
+
+    /**
+     * Band header modern: chip 2 huruf membulat (simbol aman font) +
+     * judul aksen, di atas gradasi oranye->teal. [right] mis. tombol X.
+     */
+    private fun modernHeader(
+        chip: String, title: Label, chipBg: NinePatchDrawable = chipOrange,
+        right: Actor? = null, rightWidth: Float = 50f
+    ): Table {
+        val header = Table().apply {
+            background = themeHeader
+            pad(7f, 10f, 7f, 10f)
+        }
+        val chipTable = Table().apply {
+            background = chipBg
+            add(Label(chip, chipLabelStyle).apply { setAlignment(Align.center) })
+        }
+        header.add(chipTable).size(48f, 38f).padRight(12f)
+        title.setEllipsis(true)
+        header.add(title).left().expandX()
+        if (right != null) {
+            header.add(right).size(rightWidth, 44f).right().padLeft(10f)
+        }
+        return header
+    }
+
+    /** Chip info pill (kas/tas/nilai pengaturan). */
+    private fun infoChip(text: String, bg: NinePatchDrawable = chipTeal): Table =
+        Table().apply {
+            background = bg
+            pad(5f, 14f, 5f, 14f)
+            add(Label(text, chipLabelStyle).apply { setAlignment(Align.center) })
+        }
+
+    /** Garis pemisah tipis gradasi oranye->teal. */
+    private fun divider(): Table = Table().apply { background = dividerDrawable }
+
     private fun dimContainer(card: Table): Table = Table().apply {
         setFillParent(true)
-        background = TextureRegionDrawable(TextureRegion(solid(Color(0f, 0f, 0f, 0.45f))))
-        add(card)
+        background = dimDrawable
+        add(shadowWrap(card))
     }
 
     private fun actionButton(
@@ -814,98 +1203,260 @@ class GameScreen(
 
     private fun buildPauseOverlay(): Table {
         val card = Table().apply {
-            background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.98f), 22)
-            pad(22f)
+            background = themeCard
+            pad(18f, 20f, 18f, 20f)
         }
-        card.add(pauseContentTable).width(344f)
+        // Lebar tetap 620: cukup untuk baris pengaturan, menu pause di tengah.
+        card.add(pauseContentTable).width(620f)
         return dimContainer(card)
     }
 
-    /** Dialog pause: Lanjut, Pengaturan, Simpan, Menu Utama (tanpa tombol SIMPAN terpisah di HUD). */
+    /** Baris tombol pilihan (segmented): aktif oranye, lain gelap. */
+    private fun segmentedRow(
+        totalWidth: Float,
+        options: List<Triple<String, Boolean, () -> Unit>>
+    ): Table {
+        val row = Table()
+        val gap = 8f
+        val w = (totalWidth - gap * (options.size - 1)) / options.size
+        options.forEachIndexed { i, (label, selected, action) ->
+            row.add(actionButton(label, if (selected) styleOrange else styleDark, action))
+                .size(w, 46f).padRight(if (i < options.size - 1) gap else 0f)
+        }
+        return row
+    }
+
+    /** Dialog pause: Lanjut, Pengaturan, Simpan, Menu Utama. */
     private fun rebuildPauseContent() {
+        // Ingat posisi scroll pengaturan agar rebuild tidak melompat ke atas.
+        pauseScrollPane?.let { pauseSettingsScrollY = it.scrollY }
         pauseContentTable.clearChildren()
         if (!pauseShowSettings) {
-            pauseContentTable.add(Label("GAME DIJEDA", titleStyle)).padBottom(18f).row()
-            pauseContentTable.add(actionButton("LANJUTKAN MAIN") { togglePause(false) })
-                .width(324f).height(50f).padBottom(10f).row()
+            pauseScrollPane = null
+            pauseContentTable.add(
+                modernHeader("II", Label("GAME DIJEDA", titleStyle))
+            ).width(620f).padBottom(16f).row()
+            pauseContentTable.add(actionButton("LANJUTKAN MAIN", styleTeal) { togglePause(false) })
+                .width(400f).height(52f).center().padBottom(10f).row()
             pauseContentTable.add(actionButton("PENGATURAN / SETTINGS", styleBlue) {
                 pauseShowSettings = true
+                pauseSettingsScrollY = 0f
                 rebuildPauseContent()
-            }).width(324f).height(50f).padBottom(10f).row()
+            }).width(400f).height(52f).center().padBottom(10f).row()
             pauseContentTable.add(actionButton("SIMPAN", styleGreen) {
                 // Satu-satunya pemicu toast simpan: klik manual pemain.
                 serviceSystem.saveCurrentProgress(notify = true)
                 showToast(serviceSystem.lastStatusMessage, ToastState.SAVE_TOAST_SECONDS)
                 rebuildPauseContent()
-            }).width(324f).height(50f).padBottom(10f).row()
-            pauseContentTable.add(
-                Label(serviceSystem.lastStatusMessage, smallStyle).apply { setWrap(true) }
-            ).width(324f).padBottom(10f).row()
+            }).width(400f).height(52f).center().padBottom(12f).row()
+            val statusCard = Table().apply {
+                background = themeCardAlt
+                pad(8f, 14f, 8f, 14f)
+                add(
+                    Label(serviceSystem.lastStatusMessage, smallStyle).apply { setWrap(true) }
+                ).width(372f).left()
+            }
+            pauseContentTable.add(statusCard).width(400f).center().padBottom(12f).row()
             pauseContentTable.add(actionButton("MENU UTAMA", styleDark) {
                 serviceSystem.saveCurrentProgress()
                 MusicManager.setDucked(false)
                 game.setScreen(MainMenuScreen(game, lookSensitivity))
-            }).width(324f).height(50f).row()
+            }).width(400f).height(52f).center().row()
         } else {
-            pauseContentTable.add(Label("PENGATURAN", titleStyle)).padBottom(14f).row()
-            // Sensitivitas kamera
+            pauseContentTable.add(
+                modernHeader("AT", Label("PENGATURAN", titleStyle), chipTeal)
+            ).width(620f).padBottom(10f).row()
+            val settings = Table().apply { align(Align.topLeft) }
+            val rowW = 596f
+
+            fun settingBlock(title: String, value: String, controls: Table) {
+                val head = Table()
+                head.add(Label(title, labelStyle).apply { setEllipsis(true) })
+                    .left().expandX()
+                head.add(infoChip(value)).right()
+                settings.add(head).width(rowW).left().padTop(8f).padBottom(6f).row()
+                settings.add(controls).width(rowW).left().padBottom(4f).row()
+                settings.add(divider()).width(rowW).height(2f).padTop(6f).row()
+            }
+            fun refresh() {
+                applyQuality()
+                rebuildPauseContent()
+            }
+
+            // --- Preset kualitas ---
+            settingBlock(
+                "Preset kualitas grafis", GameSettings.qualityName,
+                segmentedRow(rowW, listOf(
+                    Triple("RENDAH", GameSettings.quality == 0) {
+                        GameSettings.applyPreset(0); refresh()
+                    },
+                    Triple("SEDANG", GameSettings.quality == 1) {
+                        GameSettings.applyPreset(1); refresh()
+                    },
+                    Triple("TINGGI", GameSettings.quality == 2) {
+                        GameSettings.applyPreset(2); refresh()
+                    }
+                ))
+            )
+            // --- Jarak render ---
+            val distRow = Table()
+            distRow.add(actionButton("- DEKAT", styleDark) {
+                GameSettings.renderDistance =
+                    (GameSettings.renderDistance - 5f).coerceIn(30f, 100f)
+                refresh()
+            }).size(190f, 46f).padRight(8f)
+            distRow.add(infoChip("${GameSettings.renderDistance.toInt()} m", chipOrange))
+                .width(200f).height(46f).padRight(8f)
+            distRow.add(actionButton("+ JAUH", styleDark) {
+                GameSettings.renderDistance =
+                    (GameSettings.renderDistance + 5f).coerceIn(30f, 100f)
+                refresh()
+            }).size(190f, 46f)
+            settingBlock("Jarak render", "${GameSettings.renderDistance.toInt()} m", distRow)
+            // --- Kepadatan warga / lalu lintas ---
+            settingBlock(
+                "Kepadatan warga & lalu lintas",
+                listOf("Sepi", "Normal", "Ramai")[GameSettings.crowdDensity.coerceIn(0, 2)],
+                segmentedRow(rowW, listOf(
+                    Triple("SEPI", GameSettings.crowdDensity == 0) {
+                        GameSettings.crowdDensity = 0; refresh()
+                    },
+                    Triple("NORMAL", GameSettings.crowdDensity == 1) {
+                        GameSettings.crowdDensity = 1; refresh()
+                    },
+                    Triple("RAMAI", GameSettings.crowdDensity == 2) {
+                        GameSettings.crowdDensity = 2; refresh()
+                    }
+                ))
+            )
+            // --- Detail NPC ---
+            settingBlock(
+                "Detail NPC (jarak detail warga)",
+                listOf("Rendah", "Sedang", "Tinggi")[GameSettings.npcDetail.coerceIn(0, 2)],
+                segmentedRow(rowW, listOf(
+                    Triple("RENDAH", GameSettings.npcDetail == 0) {
+                        GameSettings.npcDetail = 0; refresh()
+                    },
+                    Triple("SEDANG", GameSettings.npcDetail == 1) {
+                        GameSettings.npcDetail = 1; refresh()
+                    },
+                    Triple("TINGGI", GameSettings.npcDetail == 2) {
+                        GameSettings.npcDetail = 2; refresh()
+                    }
+                ))
+            )
+            // --- Pencahayaan ---
+            settingBlock(
+                "Pencahayaan",
+                if (GameSettings.lightingQuality == 0) "Hemat" else "Penuh",
+                segmentedRow(rowW, listOf(
+                    Triple("HEMAT", GameSettings.lightingQuality == 0) {
+                        GameSettings.lightingQuality = 0; refresh()
+                    },
+                    Triple("PENUH", GameSettings.lightingQuality == 1) {
+                        GameSettings.lightingQuality = 1; refresh()
+                    }
+                ))
+            )
+            // --- Skala resolusi ---
+            val scalePct = (GameSettings.resolutionScale * 100f).toInt()
+            settingBlock(
+                "Skala resolusi render 3D", "$scalePct%",
+                segmentedRow(rowW, listOf(60, 75, 90, 100).map { pct ->
+                    Triple("$pct%", scalePct == pct) {
+                        GameSettings.resolutionScale = pct / 100f; refresh()
+                    }
+                })
+            )
+            // --- FPS counter + batas FPS ---
+            settingBlock(
+                "Tampilkan FPS", if (GameSettings.showFps) "Nyala" else "Mati",
+                segmentedRow(rowW, listOf(
+                    Triple("MATI", !GameSettings.showFps) {
+                        GameSettings.showFps = false; refresh()
+                    },
+                    Triple("NYALA", GameSettings.showFps) {
+                        GameSettings.showFps = true; refresh()
+                    }
+                ))
+            )
+            settingBlock(
+                "Batas FPS",
+                if (GameSettings.fpsLimit == 0) "Tanpa batas" else "${GameSettings.fpsLimit}",
+                segmentedRow(rowW, listOf(
+                    Triple("30", GameSettings.fpsLimit == 30) {
+                        GameSettings.fpsLimit = 30; refresh()
+                    },
+                    Triple("60", GameSettings.fpsLimit == 60) {
+                        GameSettings.fpsLimit = 60; refresh()
+                    },
+                    Triple("TANPA BATAS", GameSettings.fpsLimit == 0) {
+                        GameSettings.fpsLimit = 0; refresh()
+                    }
+                ))
+            )
+            // --- Sensitivitas kamera ---
             val sensPct = ((lookSensitivity / 0.50f) * 100f).toInt()
-            pauseContentTable.add(Label("Sensitivitas kamera: $sensPct%", labelStyle)).left().padBottom(6f).row()
             val sensRow = Table()
             sensRow.add(actionButton("- KURANGI", styleDark) {
                 lookSensitivity = (lookSensitivity - 0.04f).coerceIn(0.10f, 0.50f)
                 playerController.lookSensitivity = lookSensitivity
                 GameSettings.sensitivity = lookSensitivity
                 rebuildPauseContent()
-            }).size(157f, 48f).padRight(10f)
+            }).size(294f, 46f).padRight(8f)
             sensRow.add(actionButton("+ TAMBAH", styleDark) {
                 lookSensitivity = (lookSensitivity + 0.04f).coerceIn(0.10f, 0.50f)
                 playerController.lookSensitivity = lookSensitivity
                 GameSettings.sensitivity = lookSensitivity
                 rebuildPauseContent()
-            }).size(157f, 48f)
-            pauseContentTable.add(sensRow).left().padBottom(14f).row()
-            // Musik: volume + mute (langsung terdengar, tersimpan)
+            }).size(294f, 46f)
+            settingBlock("Sensitivitas kamera", "$sensPct%", sensRow)
+            // --- Musik ---
             val volPct = (GameSettings.musicVolume * 100f).toInt()
-            pauseContentTable.add(
-                Label("Musik latar: ${if (GameSettings.musicMuted) "MATI" else "$volPct%"}", labelStyle)
-            ).left().padBottom(6f).row()
             val volRow = Table()
             volRow.add(actionButton("VOL -", styleDark) {
                 GameSettings.musicVolume = GameSettings.musicVolume - 0.1f
                 GameSettings.musicMuted = false
                 MusicManager.refreshVolume()
                 rebuildPauseContent()
-            }).size(102f, 48f).padRight(8f)
+            }).size(193f, 46f).padRight(8f)
             volRow.add(actionButton("VOL +", styleDark) {
                 GameSettings.musicVolume = GameSettings.musicVolume + 0.1f
                 GameSettings.musicMuted = false
                 MusicManager.refreshVolume()
                 rebuildPauseContent()
-            }).size(102f, 48f).padRight(8f)
+            }).size(193f, 46f).padRight(8f)
             volRow.add(actionButton(if (GameSettings.musicMuted) "NYALAKAN" else "MUTE", styleOrange) {
                 GameSettings.musicMuted = !GameSettings.musicMuted
                 MusicManager.refreshVolume()
                 rebuildPauseContent()
-            }).size(102f, 48f)
-            pauseContentTable.add(volRow).left().padBottom(14f).row()
-            // Kualitas grafis = jarak render/culling
-            pauseContentTable.add(
-                Label("Kualitas grafis: ${GameSettings.qualityName}", labelStyle)
-            ).left().padBottom(6f).row()
-            val qRow = Table()
-            listOf("RENDAH" to 0, "SEDANG" to 1, "TINGGI" to 2).forEach { (label, q) ->
-                qRow.add(actionButton(label, if (GameSettings.quality == q) styleOrange else styleDark) {
-                    GameSettings.quality = q
-                    applyQuality()
-                    rebuildPauseContent()
-                }).size(102f, 48f).padRight(8f)
+            }).size(194f, 46f)
+            settingBlock(
+                "Musik latar",
+                if (GameSettings.musicMuted) "Mati" else "$volPct%", volRow
+            )
+            settings.add(
+                Label(
+                    "Preset Rendah disarankan untuk HP kentang: jarak dekat, " +
+                        "warga sepi, resolusi 75%, batas 30 FPS lebih adem.",
+                    smallStyle
+                ).apply { setWrap(true) }
+            ).width(rowW).left().padTop(10f).row()
+
+            val scroll = ScrollPane(settings, scrollStyle).apply {
+                setScrollingDisabled(true, false)
+                setFadeScrollBars(false)
+                setScrollBarPositions(false, true)
             }
-            pauseContentTable.add(qRow).left().padBottom(18f).row()
+            pauseScrollPane = scroll
+            pauseContentTable.add(scroll).width(620f).height(492f).row()
+            scroll.validate()
+            scroll.scrollY = pauseSettingsScrollY
+            scroll.updateVisualScroll()
             pauseContentTable.add(actionButton("KEMBALI", styleBlue) {
                 pauseShowSettings = false
                 rebuildPauseContent()
-            }).width(324f).height(50f).row()
+            }).width(400f).height(50f).center().padTop(10f).row()
         }
     }
 
@@ -933,9 +1484,7 @@ class GameScreen(
         // Status bar: jam live kiri, sinyal + baterai kanan
         val statusBar = Table()
         statusBar.add(phoneClockLabel).left().expandX()
-        val battery = Table().apply {
-            background = roundedDrawable(Color(0.45f, 0.95f, 0.55f, 1f), 6)
-        }
+        val battery = Table().apply { background = chipTeal }
         statusBar.add(Label("4G", smallStyle)).right().padRight(8f)
         statusBar.add(battery).size(30f, 14f).right()
         screen.add(statusBar).fillX().padBottom(4f).row()
@@ -944,7 +1493,7 @@ class GameScreen(
             background = roundedDrawable(Color(0.04f, 0.05f, 0.08f, 1f), 10)
         }
         screen.add(notch).size(104f, 16f).padBottom(6f).row()
-        val scroll = ScrollPane(phoneContentTable, ScrollPane.ScrollPaneStyle()).apply {
+        val scroll = ScrollPane(phoneContentTable, scrollStyle).apply {
             setScrollingDisabled(true, false)
             setFadeScrollBars(true)
         }
@@ -966,8 +1515,8 @@ class GameScreen(
         frame.add(screen)
         val container = Table().apply {
             setFillParent(true)
-            background = TextureRegionDrawable(TextureRegion(solid(Color(0f, 0f, 0f, 0.45f))))
-            add(frame).height(624f)
+            background = dimDrawable
+            add(shadowWrap(frame)).height(624f)
         }
         return container
     }
@@ -975,9 +1524,13 @@ class GameScreen(
     private fun phoneIcon(symbol: String, label: String, color: Color, badge: Boolean, app: PhoneApp): Table {
         val cell = Table()
         val iconStyle = TextButton.TextButtonStyle(
-            roundedDrawable(color, 20),
-            roundedDrawable(color, 20), null, smallFont
-        ).apply { fontColor = Color.WHITE }
+            gradientRoundedDrawable(lighten(color, 0.20f), darken(color, 0.85f), lighten(color, 0.45f), 20),
+            gradientRoundedDrawable(darken(color, 0.70f), darken(color, 0.48f), darken(color, 0.85f), 20),
+            null, smallFont
+        ).apply {
+            fontColor = Color.WHITE
+            downFontColor = Color(1f, 0.92f, 0.80f, 1f)
+        }
         val icon = TextButton(symbol, iconStyle).apply {
             this.label.setAlignment(Align.center)
             addListener(object : ChangeListener() {
@@ -990,9 +1543,7 @@ class GameScreen(
         }
         cell.add(icon).size(56f, 56f).row()
         val labelText = if (badge) "$label!" else label
-        val labelStyle2 = Label.LabelStyle(
-            objectiveFont, if (badge) Color(1f, 0.65f, 0.45f, 1f) else Color.WHITE
-        )
+        val labelStyle2 = if (badge) phoneIconBadgeStyle else phoneIconLabelStyle
         cell.add(Label(labelText, labelStyle2).apply {
             setAlignment(Align.center); setEllipsis(true)
         }).width(78f).padTop(3f)
@@ -1002,7 +1553,7 @@ class GameScreen(
     private fun buildPhoneHome() {
         val name = serviceSystem.playerName
         phoneContentTable.add(
-            Label("Halo, $name!", Label.LabelStyle(titleFont, Color.WHITE)).apply { setWrap(true) }
+            Label("Halo, $name!", whiteTitleStyle).apply { setWrap(true) }
         ).width(324f).left().padTop(4f).row()
         phoneContentTable.add(
             Label(serviceSystem.dayCycle.getFormattedClock() + "  •  Kota Bengkel", smallStyle).apply { setWrap(true) }
@@ -1020,12 +1571,12 @@ class GameScreen(
                 "Notifikasi: sewa mingguan ${fmtRp(eco.weeklyRentCost)} jatuh tempo akhir Hari ${eco.nextWeeklyRentDay(serviceSystem.dayCycle.currentDay)}."
         }
         val notifCard = Table().apply {
-            background = roundedDrawable(Color(0.93f, 0.95f, 0.98f, 1f), 16)
+            background = gradientRoundedDrawable(
+                Color(0.97f, 0.98f, 1f, 1f), Color(0.84f, 0.90f, 0.98f, 1f),
+                Color(0.95f, 0.55f, 0.15f, 1f), 16
+            )
             pad(10f, 14f, 10f, 14f)
-            add(
-                Label(notif, Label.LabelStyle(smallFont, Color(0.10f, 0.14f, 0.22f, 1f)))
-                    .apply { setWrap(true) }
-            ).width(304f).left()
+            add(Label(notif, notifTextStyle).apply { setWrap(true) }).width(304f).left()
         }
         phoneContentTable.add(notifCard).width(332f).left().padBottom(12f).row()
         val grid = Table()
@@ -1075,13 +1626,16 @@ class GameScreen(
                 PhoneApp.ATUR -> "Pengaturan"
             }
         )
-        val appHeader = Table()
+        val appHeader = Table().apply {
+            background = themeHeader
+            pad(5f, 8f, 5f, 10f)
+        }
         appHeader.add(actionButton("<", styleDark) {
             phoneShowHome = true
             rebuildPhoneContent()
         }).size(46f, 44f).padRight(8f)
         phoneTitleLabel.setEllipsis(true)
-        appHeader.add(phoneTitleLabel).width(268f).left()
+        appHeader.add(phoneTitleLabel).width(252f).left()
         phoneContentTable.add(appHeader).width(332f).left().padBottom(8f).row()
         when (currentPhoneApp) {
             PhoneApp.BERITA -> {
@@ -1168,7 +1722,7 @@ class GameScreen(
                     Label(
                         "Sewa minggu ${fmtRp(eco.weeklyRentCost)} (akhir Hari ${eco.nextWeeklyRentDay(serviceSystem.dayCycle.currentDay)})\n" +
                             "Sewa bulan ${fmtRp(eco.monthlyRentCost)} (akhir Hari ${eco.nextMonthlyRentDay(serviceSystem.dayCycle.currentDay)})",
-                        Label.LabelStyle(compactFont, Color(0.88f, 0.92f, 0.97f, 1f))
+                        compactWhiteStyle
                     ).apply { setWrap(true) }
                 ).width(324f).left().padTop(6f).padBottom(12f).row()
                 phoneContentTable.add(actionButton("Setor Tabungan ${fmtRp(BANK_STEP)}") {
@@ -1248,10 +1802,10 @@ class GameScreen(
 
     private fun buildInventoryOverlay(): Table {
         val card = overlayCard(596f)
-        val header = Table()
-        header.add(inventoryTitleLabel).width(470f).left().expandX()
-        header.add(actionButton("X", styleRed) { toggleInventory(false) }).size(50f, 46f).right()
-        card.add(header).fillX().padBottom(10f).row()
+        card.add(
+            modernHeader("TS", inventoryTitleLabel, chipTeal,
+                actionButton("X", styleRed) { toggleInventory(false) })
+        ).fillX().padBottom(12f).row()
         card.add(inventoryContentTable).expand().fill().top().left()
         return dimContainer(card)
     }
@@ -1260,11 +1814,15 @@ class GameScreen(
         inventoryTitleLabel.setText("TAS ${serviceSystem.playerName.uppercase()}")
         inventoryContentTable.clearChildren()
         val inv = serviceSystem.inventory
-        inventoryContentTable.add(
-            Label("Slot terpakai: ${inv.usedSlots}/${inv.capacity}" +
-                (inv.nextCapacity?.let { " • Upgrade ke $it slot di toko (${fmtRp(inv.nextUpgradeCost ?: 0)})" }
-                    ?: " • Kapasitas maksimum"), smallStyle).apply { setWrap(true) }
-        ).width(540f).left().padBottom(10f).row()
+        val slotRow = Table()
+        slotRow.add(infoChip("Slot ${inv.usedSlots}/${inv.capacity}", chipOrange)).padRight(8f)
+        slotRow.add(
+            infoChip(
+                inv.nextCapacity?.let { "Upgrade ke $it slot: ${fmtRp(inv.nextUpgradeCost ?: 0)}" }
+                    ?: "Kapasitas maksimum"
+            )
+        )
+        inventoryContentTable.add(slotRow).left().padBottom(10f).row()
 
         val grid = Table()
         for (i in 0 until inv.capacity) {
@@ -1285,8 +1843,12 @@ class GameScreen(
             "${selected.displayName} — ${selected.description} " +
                 "Dipakai: stok suku cadang +${selected.partsValue}. Dijual: ${fmtRp(selected.sellPrice)}."
         }
-        inventoryContentTable.add(Label(detail, smallStyle).apply { setWrap(true) })
-            .width(540f).left().padBottom(12f).row()
+        val detailCard = Table().apply {
+            background = themeCardAlt
+            pad(9f, 13f, 9f, 13f)
+            add(Label(detail, smallStyle).apply { setWrap(true) }).width(514f).left()
+        }
+        inventoryContentTable.add(detailCard).width(540f).left().padBottom(12f).row()
 
         val actions = Table()
         actions.add(actionButton("PAKAI DI BENGKEL", styleGreen) {
@@ -1312,10 +1874,10 @@ class GameScreen(
 
     private fun buildShopOverlay(): Table {
         val card = overlayCard(736f)
-        val header = Table()
-        header.add(Label("TOKO BANGUNAN MAJU JAYA", titleStyle)).left().expandX()
-        header.add(actionButton("X", styleRed) { toggleShop(false) }).size(50f, 46f).right()
-        card.add(header).fillX().padBottom(8f).row()
+        card.add(
+            modernHeader("TB", Label("TOKO BANGUNAN MAJU JAYA", titleStyle), chipOrange,
+                actionButton("X", styleRed) { toggleShop(false) })
+        ).fillX().padBottom(10f).row()
         card.add(shopContentTable).expand().fill().top().left()
         return dimContainer(card)
     }
@@ -1325,11 +1887,15 @@ class GameScreen(
         val inv = serviceSystem.inventory
         shopContentTable.add(
             Label(
-                "Kasir: \"Selamat datang, Mas ${serviceSystem.playerName}! Silakan belanja.\"   " +
-                    "Kas: ${fmtRp(serviceSystem.economy.cash)} • Tas: ${inv.usedSlots}/${inv.capacity} slot",
+                "Kasir: \"Selamat datang, Mas ${serviceSystem.playerName}! Silakan belanja.\"",
                 smallStyle
             ).apply { setWrap(true) }
-        ).width(680f).left().padBottom(10f).row()
+        ).width(680f).left().padBottom(8f).row()
+        val chipRow = Table()
+        chipRow.add(infoChip("Kas ${fmtRp(serviceSystem.economy.cash)}", chipOrange)).padRight(8f)
+        chipRow.add(infoChip("Tas ${inv.usedSlots}/${inv.capacity} slot")).padRight(8f)
+        chipRow.add(infoChip("Stok cadang ${serviceSystem.partsStock}", chipDark))
+        shopContentTable.add(chipRow).left().padBottom(10f).row()
 
         val upgradeText = inv.nextCapacity?.let {
             "UPGRADE TAS: ${inv.capacity} → $it SLOT (${fmtRp(inv.nextUpgradeCost ?: 0)})"
@@ -1342,10 +1908,13 @@ class GameScreen(
 
         val grid = Table()
         ShopItem.entries.forEachIndexed { i, item ->
-            val cell = Table()
+            val cell = Table().apply {
+                background = themeCardAlt
+                pad(7f, 9f, 7f, 9f)
+            }
             cell.add(
                 Label("${item.displayName}\n${fmtRp(serviceSystem.shopPrice(item))} • stok +${item.partsValue}", smallStyle).apply { setWrap(true) }
-            ).width(224f).left()
+            ).width(208f).left()
             cell.add(actionButton("BELI", styleGreen) {
                 serviceSystem.buyShopItem(item)
                 showToast(serviceSystem.lastStatusMessage)
@@ -1369,15 +1938,17 @@ class GameScreen(
         val container = Table().apply {
             setFillParent(true)
             pad(34f, 52f, 34f, 52f)
-            background = TextureRegionDrawable(TextureRegion(solid(Color(0f, 0f, 0f, 0.45f))))
+            background = dimDrawable
         }
         val card = Table().apply {
-            background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.98f), 20)
-            pad(18f, 22f, 18f, 22f)
+            background = themeCard
+            pad(16f, 20f, 16f, 20f)
         }
-        val header = Table()
-        header.add(Label("PUSAT BENGKEL", titleStyle)).left().expandX()
-        header.add(actionButton("TUTUP", styleRed) { toggleManagementPanel(false) }).size(112f, 46f).right()
+        val header = modernHeader(
+            "PB", Label("PUSAT BENGKEL", titleStyle), chipOrange,
+            actionButton("TUTUP", styleRed) { toggleManagementPanel(false) },
+            rightWidth = 116f
+        )
 
         val tabBar = Table().apply { padTop(10f); padBottom(12f) }
         managementTabBar = tabBar
@@ -1385,12 +1956,13 @@ class GameScreen(
 
         card.add(header).fillX().row()
         card.add(tabBar).left().row()
-        val manageScroll = ScrollPane(managementContentTable, ScrollPane.ScrollPaneStyle()).apply {
+        card.add(divider()).fillX().height(2f).padBottom(10f).row()
+        val manageScroll = ScrollPane(managementContentTable, scrollStyle).apply {
             setScrollingDisabled(true, false)
             setFadeScrollBars(true)
         }
         card.add(manageScroll).expand().fill().top().left()
-        container.add(card).expand().fill()
+        container.add(shadowWrap(card)).expand().fill()
         return container
     }
 
@@ -1404,11 +1976,11 @@ class GameScreen(
                 rebuildManagementContent()
             }).size(width, 46f).padRight(6f)
         }
-        addTab("CERITA & QUEST", ManagementTab.STORY_QUEST, 176f)
+        addTab("CERITA & QUEST", ManagementTab.STORY_QUEST, 184f)
         addTab("LOKASI KOTA", ManagementTab.WORLD_MAP, 148f)
         addTab("KEUANGAN", ManagementTab.FINANCE, 138f)
         addTab("UPGRADE & ALAT", ManagementTab.UPGRADES, 198f)
-        addTab("KARYAWAN", ManagementTab.EMPLOYEES, 140f)
+        addTab("KARYAWAN", ManagementTab.EMPLOYEES, 152f)
     }
 
     private fun manageAction(action: () -> Unit) {
@@ -1516,8 +2088,14 @@ class GameScreen(
                     "Rekap Hari ${report.dayNumber}: Pendapatan ${fmtRp(report.revenue)} | " +
                         "Pengeluaran ${fmtRp(report.totalExpense)} | Laba bersih ${fmtRp(report.netProfit)}"
                 }
-                managementContentTable.add(Label(reportText, smallStyle).apply { setWrap(true) })
-                    .width(1040f).left()
+                val reportCard = Table().apply {
+                    background = themeCardAlt
+                    pad(10f, 14f, 10f, 14f)
+                    add(Label("REKAP HARIAN", promptStyle)).left().row()
+                    add(Label(reportText, smallStyle).apply { setWrap(true) })
+                        .width(1000f).left().padTop(4f)
+                }
+                managementContentTable.add(reportCard).width(1040f).left()
             }
             ManagementTab.UPGRADES -> {
                 val prog = serviceSystem.progression
@@ -1579,20 +2157,36 @@ class GameScreen(
     // HUD text & render
     // ------------------------------------------------------------------
 
+    /** setText hanya bila berubah: hindari relayout label tiap refresh. */
+    private fun Label.setTextIfChanged(newText: String) {
+        if (text.toString() != newText) setText(newText)
+    }
+
     private fun refreshHudText() {
         val prog = serviceSystem.progression
+        // Peralatan upgrade muncul di bengkel setelah terbeli.
+        world3D.setUpgradeVisuals(
+            prog.hasUpgrade(WorkshopUpgradeType.KOMPRESOR_PRO),
+            prog.hasUpgrade(WorkshopUpgradeType.DONGKRAK_HIDROLIK),
+            prog.hasUpgrade(WorkshopUpgradeType.ALAT_CAT_POLES),
+            prog.hasUpgrade(WorkshopUpgradeType.SCANNER_INJEKSI)
+        )
         val eco = serviceSystem.economy
-        clockLabel.setText(serviceSystem.dayCycle.getFormattedClock())
-        phoneClockLabel.setText(serviceSystem.dayCycle.getFormattedClock())
-        moneyLabel.setText("Kas ${fmtRp(eco.cash)}\nRep ${prog.reputation} • Cadang ${serviceSystem.partsStock}")
-        levelLabel.setText(
+        val clock = serviceSystem.dayCycle.getFormattedClock()
+        clockLabel.setTextIfChanged(clock)
+        phoneClockLabel.setTextIfChanged(clock)
+        moneyLabel.setTextIfChanged(
+            "Kas ${fmtRp(eco.cash)}\nRep ${prog.reputation} • Cadang ${serviceSystem.partsStock}"
+        )
+        levelLabel.setTextIfChanged(
             "Bengkel Lv.${prog.workshopLevel} • Kary. ${serviceSystem.employees.getHiredEmployees().size}/${prog.workshopLevel}\n" +
                 "${serviceSystem.playerName} Lv.${prog.mechanicLevel}"
         )
         val open = serviceSystem.isWorkshopOpen
         val queue = serviceSystem.queue
-        statusLabel.style = Label.LabelStyle(compactFont, if (open) Color(0.45f, 0.95f, 0.55f, 1f) else Color(1f, 0.55f, 0.45f, 1f))
-        statusLabel.setText(
+        val desiredStatusStyle = if (open) compactGreenStyle else compactRedStyle
+        if (statusLabel.style !== desiredStatusStyle) statusLabel.style = desiredStatusStyle
+        statusLabel.setTextIfChanged(
             if (open) {
                 if (queue.isEmpty()) "• BENGKEL BUKA — antrean kosong"
                 else "• BENGKEL BUKA — antrean ${queue.size}: ${queue.first().customerName}"
@@ -1600,23 +2194,25 @@ class GameScreen(
                 "• BENGKEL TUTUP"
             }
         )
-        openCloseButton.setText(if (open) "TUTUP BENGKEL" else "BUKA BENGKEL")
-        openCloseButton.style = if (open) styleRed else styleGreen
+        if (lastWorkshopOpen != open) {
+            lastWorkshopOpen = open
+            openCloseButton.setText(if (open) "TUTUP BENGKEL" else "BUKA BENGKEL")
+            openCloseButton.style = if (open) styleRed else styleGreen
+        }
 
         val objectives = serviceSystem.objectiveLines()
         objectiveLabels.forEachIndexed { i, label ->
-            label.setText(objectives.getOrElse(i) { "" })
-            label.style = when {
-                objectives.getOrNull(i)?.startsWith("[x]") == true ->
-                    Label.LabelStyle(objectiveFont, Color(0.55f, 0.90f, 0.60f, 1f))
-                objectives.getOrNull(i)?.startsWith("[!]") == true ->
-                    Label.LabelStyle(objectiveFont, Color(1f, 0.60f, 0.50f, 1f))
-                else -> Label.LabelStyle(objectiveFont, Color(0.88f, 0.92f, 0.97f, 1f))
+            label.setTextIfChanged(objectives.getOrElse(i) { "" })
+            val desired = when {
+                objectives.getOrNull(i)?.startsWith("[x]") == true -> objectiveDoneStyle
+                objectives.getOrNull(i)?.startsWith("[!]") == true -> objectiveUrgentStyle
+                else -> objectiveNormalStyle
             }
+            if (label.style !== desired) label.style = desired
         }
 
         val active = serviceSystem.activeOrder
-        jobLabel.setText(
+        jobLabel.setTextIfChanged(
             if (active == null) {
                 if (open) "Area servis kosong. Dekati kendaraan, tekan AKSI."
                 else "Belum ada pelanggan. Buka bengkel dulu."
@@ -1645,19 +2241,23 @@ class GameScreen(
                 InteractableKind.SHOP_CASHIER -> "Belanja / Upgrade Tas"
                 InteractableKind.PAMAN -> "Ngobrol"
             }
-            targetPromptLabel.setText("[ ${focused.label} — $actionHint ]")
+            targetPromptLabel.setTextIfChanged("[ ${focused.label} — $actionHint ]")
         } else {
-            targetPromptLabel.setText(if (anyOverlayOpen) "" else "+")
+            targetPromptLabel.setTextIfChanged(if (anyOverlayOpen) "" else "+")
         }
     }
 
     override fun render(delta: Float) {
+        val frameStartNanos = System.nanoTime()
         val clampedDelta = delta.coerceAtMost(0.05f)
         try {
             // Dunia & servis berhenti saat overlay/pause terbuka supaya
             // pelanggan tidak pergi selagi pemain membaca HP/toko.
             if (!anyOverlayOpen) {
-                physicsWorld.step(clampedDelta)
+                // physicsWorld.step() tidak dipanggil lagi: semua body
+                // statis (massa 0), tidak ada dinamika yang perlu
+                // disimulasikan per frame; raycast tetap bekerja karena
+                // broadphase terisi saat body ditambahkan. Hemat CPU.
                 playerController.update(clampedDelta, touchpad)
                 serviceSystem.update(clampedDelta)
                 interactionSystem.update()
@@ -1678,21 +2278,19 @@ class GameScreen(
                 toastPanel.isVisible = toastState.update(clampedDelta)
             }
             hudRefreshTimer += clampedDelta
-            if (hudRefreshTimer >= 0.15f) {
+            if (hudRefreshTimer >= 0.25f) {
                 hudRefreshTimer = 0f
                 refreshHudText()
             }
 
-            Gdx.gl.glClearColor(0.14f, 0.17f, 0.22f, 1f)
-            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
-            modelBatch.begin(camera)
-            world3D.render(modelBatch, camera)
-            modelBatch.end()
+            renderWorld3D()
         } catch (t: Throwable) {
             showToast("Error: ${t.javaClass.simpleName}: ${t.message ?: "tanpa pesan"}")
         }
         hudStage.act(clampedDelta)
         hudStage.draw()
+        updateFpsCounter(delta)
+        limitFrameRate(frameStartNanos)
     }
 
     override fun resize(width: Int, height: Int) {
@@ -1701,6 +2299,9 @@ class GameScreen(
             camera.viewportHeight = height.toFloat()
             camera.update()
             hudStage.viewport.update(width, height, true)
+            // Ukuran layar berubah: FBO dibuat ulang ukuran baru.
+            disposeFrameBuffer()
+            fboFailed = false
         }
     }
 
@@ -1726,6 +2327,8 @@ class GameScreen(
         playerController.dispose()
         hudStage.dispose()
         hudFont.dispose(); smallFont.dispose(); titleFont.dispose(); btnFont.dispose(); compactFont.dispose(); objectiveFont.dispose()
+        disposeFrameBuffer()
+        blitBatch.dispose()
         textures.forEach { it.dispose() }
         modelBatch.dispose()
         world3D.dispose()

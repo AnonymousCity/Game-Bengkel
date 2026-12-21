@@ -20,32 +20,38 @@ data class PengendaraLook(
  */
 object MotorAsset {
 
+    /** Tandai part kecil sebagai detail LOD (dilewati dari jauh, v8). */
+    private fun detail(part: AssetPart, level: Int = 1): AssetPart {
+        part.detailLevel = level
+        return part
+    }
+
     private fun wheel(b: AssetBuilder, g: AssetGroup, z: Float, radius: Float, spoked: Boolean) {
         val tire = b.cylinder(g, radius, 0.11f, 0f, radius, z, Palette.TIRE, rz = 90f, divisions = 24)
         tire.spin = true
-        val tread = b.cylinder(g, radius * 1.02f, 0.055f, 0f, radius, z, col(0x26282B), rz = 90f, divisions = 24)
+        val tread = detail(b.cylinder(g, radius * 1.02f, 0.055f, 0f, radius, z, col(0x26282B), rz = 90f, divisions = 24))
         tread.spin = true
         if (spoked) {
             for (i in 0 until 6) {
-                val spoke = b.box(g, 0.035f, radius * 1.72f, 0.035f, 0f, radius, z, Palette.CHROME,
-                    rx = i * 30f, gloss = true)
+                val spoke = detail(b.box(g, 0.035f, radius * 1.72f, 0.035f, 0f, radius, z, Palette.CHROME,
+                    rx = i * 30f, gloss = true))
                 spoke.spin = true
             }
-            val hub = b.cylinder(g, 0.055f, 0.13f, 0f, radius, z, Palette.STEEL, rz = 90f, gloss = true)
+            val hub = detail(b.cylinder(g, 0.055f, 0.13f, 0f, radius, z, Palette.STEEL, rz = 90f, gloss = true))
             hub.spin = true
         } else {
             val rim = b.cylinder(g, radius * 0.58f, 0.12f, 0f, radius, z, Palette.STEEL_DARK, rz = 90f, divisions = 18, gloss = true)
             rim.spin = true
             for (i in 0 until 5) {
-                val spoke = b.box(g, 0.13f, radius * 1.05f, 0.07f, 0f, radius, z, Palette.CHROME,
-                    rx = i * 72f, gloss = true)
+                val spoke = detail(b.box(g, 0.13f, radius * 1.05f, 0.07f, 0f, radius, z, Palette.CHROME,
+                    rx = i * 72f, gloss = true))
                 spoke.spin = true
             }
-            val hub = b.cylinder(g, 0.05f, 0.14f, 0f, radius, z, Palette.STEEL, rz = 90f, gloss = true)
+            val hub = detail(b.cylinder(g, 0.05f, 0.14f, 0f, radius, z, Palette.STEEL, rz = 90f, gloss = true))
             hub.spin = true
         }
         // cakram rem depan
-        b.cylinder(g, radius * 0.42f, 0.025f, 0.075f, radius, z, Palette.CHROME, rz = 90f, divisions = 20, gloss = true)
+        detail(b.cylinder(g, radius * 0.42f, 0.025f, 0.075f, radius, z, Palette.CHROME, rz = 90f, divisions = 20, gloss = true))
     }
 
     private fun fender(b: AssetBuilder, g: AssetGroup, z: Float, radius: Float, color: Color, rear: Boolean = false) {
@@ -55,7 +61,7 @@ object MotorAsset {
             val rad = Math.toRadians(a.toDouble())
             val fy = radius + kotlin.math.cos(rad).toFloat() * (radius + 0.045f)
             val fz = z + kotlin.math.sin(rad).toFloat() * (radius + 0.045f)
-            b.box(g, 0.17f, 0.035f, 0.30f, 0f, fy, fz, color, rx = -a, gloss = true)
+            detail(b.box(g, 0.17f, 0.035f, 0.30f, 0f, fy, fz, color, rx = -a, gloss = true))
         }
     }
 
@@ -88,14 +94,14 @@ object MotorAsset {
         b.tube(g, Vector3(-0.30f, 1.08f, 0.42f), Vector3(0.30f, 1.08f, 0.42f), 0.024f, Palette.STEEL_DARK)
         for (side in listOf(-1f, 1f)) {
             b.tube(g, Vector3(side * 0.24f, 1.08f, 0.42f), Vector3(side * 0.34f, 1.08f, 0.40f), 0.034f, Palette.BLACK)
-            b.tube(g, Vector3(side * 0.20f, 1.09f, 0.42f), Vector3(side * 0.30f, 1.30f, 0.40f), 0.014f, Palette.BLACK)
+            detail(b.tube(g, Vector3(side * 0.20f, 1.09f, 0.42f), Vector3(side * 0.30f, 1.30f, 0.40f), 0.014f, Palette.BLACK))
             b.box(g, 0.15f, 0.10f, 0.035f, side * 0.32f, 1.34f, 0.40f, Palette.BLACK, ry = side * -14f)
-            b.box(g, 0.13f, 0.08f, 0.02f, side * 0.32f, 1.34f, 0.375f, Palette.GLASS_LIGHT, ry = side * -14f, gloss = true)
+            detail(b.box(g, 0.13f, 0.08f, 0.02f, side * 0.32f, 1.34f, 0.375f, Palette.GLASS_LIGHT, ry = side * -14f, gloss = true))
             // tuas rem
-            b.tube(g, Vector3(side * 0.22f, 1.07f, 0.44f), Vector3(side * 0.30f, 1.04f, 0.52f), 0.011f, Palette.CHROME)
+            detail(b.tube(g, Vector3(side * 0.22f, 1.07f, 0.44f), Vector3(side * 0.30f, 1.04f, 0.52f), 0.011f, Palette.CHROME))
         }
         b.box(g, 0.24f, 0.10f, 0.16f, 0f, 1.10f, 0.45f, Palette.BLACK, rx = 18f)
-        b.box(g, 0.17f, 0.05f, 0.02f, 0f, 1.135f, 0.425f, col(0x9AD1E8), rx = 18f, emissive = true)
+        detail(b.box(g, 0.17f, 0.05f, 0.02f, 0f, 1.135f, 0.425f, col(0x9AD1E8), rx = 18f, emissive = true))
 
         if (matic) {
             // tameng kaki depan (leg shield) + dasi + lampu utama
@@ -103,7 +109,7 @@ object MotorAsset {
             b.sphere(g, 0.24f, 0f, 0.98f, 0.50f, bodyColor, sx = 1.0f, sy = 0.85f, sz = 0.72f, gloss = true)
             b.box(g, 0.30f, 0.16f, 0.07f, 0f, 1.00f, 0.63f, Palette.HEADLIGHT, rx = 14f, emissive = true, gloss = true)
             for (side in listOf(-1f, 1f)) {
-                b.box(g, 0.10f, 0.09f, 0.06f, side * 0.21f, 0.92f, 0.60f, col(0xF59A23), emissive = true)
+                detail(b.box(g, 0.10f, 0.09f, 0.06f, side * 0.21f, 0.92f, 0.60f, col(0xF59A23), emissive = true))
             }
             // dek pijakan kaki + tunnel tengah
             b.box(g, 0.44f, 0.07f, 0.62f, 0f, 0.30f, 0.12f, Palette.BLACK)
@@ -113,7 +119,7 @@ object MotorAsset {
             b.sphere(g, 0.23f, 0f, 0.66f, -0.92f, bodyColor, sx = 0.92f, sy = 0.95f, sz = 0.8f, gloss = true)
             b.box(g, 0.40f, 0.13f, 1.02f, 0f, 0.88f, -0.48f, Palette.BLACK, rx = -3f)
             b.box(g, 0.36f, 0.06f, 0.30f, 0f, 0.96f, -0.86f, Palette.BLACK, rx = -3f)
-            b.tube(g, Vector3(-0.16f, 0.86f, -0.98f), Vector3(0.16f, 0.86f, -0.98f), 0.024f, Palette.CHROME, gloss = true)
+            detail(b.tube(g, Vector3(-0.16f, 0.86f, -0.98f), Vector3(0.16f, 0.86f, -0.98f), 0.024f, Palette.CHROME, gloss = true))
             b.box(g, 0.26f, 0.11f, 0.06f, 0f, 0.72f, -1.06f, Palette.TAILLIGHT, emissive = true)
             // knalpot + cover CVT
             b.cylinder(g, 0.075f, 0.62f, 0.24f, 0.34f, -0.55f, Palette.STEEL_DARK, rx = 90f, gloss = true)
@@ -129,7 +135,7 @@ object MotorAsset {
             b.box(g, 0.40f, 0.62f, 0.13f, 0f, 0.72f, 0.50f, bodyColor, rx = 16f, gloss = true)
             b.box(g, 0.26f, 0.15f, 0.07f, 0f, 1.00f, 0.60f, Palette.HEADLIGHT, rx = 16f, emissive = true, gloss = true)
             for (side in listOf(-1f, 1f)) {
-                b.box(g, 0.09f, 0.08f, 0.06f, side * 0.19f, 0.90f, 0.57f, col(0xF59A23), emissive = true)
+                detail(b.box(g, 0.09f, 0.08f, 0.06f, side * 0.19f, 0.90f, 0.57f, col(0xF59A23), emissive = true))
                 // sayap samping
                 b.box(g, 0.05f, 0.34f, 0.72f, side * 0.20f, 0.58f, 0.10f, bodyColor, rx = -6f, gloss = true)
             }
@@ -137,7 +143,7 @@ object MotorAsset {
             b.box(g, 0.36f, 0.12f, 0.95f, 0f, 0.90f, -0.55f, Palette.BLACK, rx = -2f) // jok
             b.box(g, 0.34f, 0.34f, 0.55f, 0f, 0.38f, -0.02f, Palette.STEEL_DARK, gloss = true) // mesin
             for (i in 0 until 4) {
-                b.box(g, 0.38f, 0.03f, 0.40f, 0f, 0.30f + i * 0.09f, 0.02f, Palette.BLACK)
+                detail(b.box(g, 0.38f, 0.03f, 0.40f, 0f, 0.30f + i * 0.09f, 0.02f, Palette.BLACK))
             }
             b.cylinder(g, 0.11f, 0.08f, 0.20f, 0.38f, -0.05f, Palette.CHROME, rz = 90f, gloss = true)
             // lengan ayun + rantai + knalpot
@@ -157,10 +163,10 @@ object MotorAsset {
         }
 
         // plat nomor depan & belakang
-        b.box(g, 0.30f, 0.11f, 0.02f, 0f, 0.78f, 0.66f, Palette.WHITE, tex = "license_plate.png", rx = 12f, texFit = true)
-        b.box(g, 0.30f, 0.11f, 0.02f, 0f, 0.52f, -1.08f, Palette.WHITE, tex = "license_plate.png", texFit = true)
+        detail(b.box(g, 0.30f, 0.11f, 0.02f, 0f, 0.78f, 0.66f, Palette.WHITE, tex = "license_plate.png", rx = 12f, texFit = true))
+        detail(b.box(g, 0.30f, 0.11f, 0.02f, 0f, 0.52f, -1.08f, Palette.WHITE, tex = "license_plate.png", texFit = true))
         // standar samping
-        b.tube(g, Vector3(-0.14f, 0.34f, -0.18f), Vector3(-0.34f, 0.02f, -0.30f), 0.022f, Palette.STEEL_DARK)
+        detail(b.tube(g, Vector3(-0.14f, 0.34f, -0.18f), Vector3(-0.34f, 0.02f, -0.30f), 0.022f, Palette.STEEL_DARK))
 
         rider?.let { addRider(b, g, it, seatZ = -0.28f, isPassenger = false) }
         passenger?.let { addRider(b, g, it, seatZ = -0.78f, isPassenger = true) }
