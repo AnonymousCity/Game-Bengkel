@@ -23,6 +23,7 @@ import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Container
+import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
@@ -42,6 +43,8 @@ import com.bengkel.life.physics.BulletPhysicsWorld
 import com.bengkel.life.player.FirstPersonController
 import com.bengkel.life.progress.WorkshopUpgradeType
 import com.bengkel.life.quest.QuestCategory
+import com.bengkel.life.quest.QuestStage
+import com.bengkel.life.quest.QuestTalkResult
 import com.bengkel.life.story.NpcId
 import com.bengkel.life.audio.MusicManager
 import com.bengkel.life.ui.GameFont
@@ -405,6 +408,30 @@ class GameScreen(
     private val dialogueSpeakerLabel: Label
     private val dialogueTextLabel: Label
     private val dialogueButton: TextButton
+    private val dialogueChoiceRow = Table()
+    // Dialog quest/cerita v9 (NPC): baris dialog generik di overlay yang sama.
+    private var npcDialogueLines: List<String> = emptyList()
+    private var npcDialogueIndex: Int = 0
+    private var npcDialogueSpeaker: String = ""
+    private var storyDialogueNpcId: String? = null
+    private var positionSaveTimer: Float = 0f
+    private var lastQuestMarkerId: String? = "__unset__"
+    // Logo aplikasi v9 (assets/logo), dimuat sekali, di-dispose bersama textures.
+    private val logoDrawable: TextureRegionDrawable? by lazy {
+        try {
+            val file = Gdx.files.internal("logo/bengkel_life_logo_small.png")
+            if (file.exists()) {
+                val tex = Texture(file).apply {
+                    setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+                }
+                textures.add(tex)
+                TextureRegionDrawable(TextureRegion(tex))
+            } else null
+        } catch (t: Throwable) { null }
+    }
+
+    private fun logoImage(size: Float): Image? =
+        logoDrawable?.let { Image(it).apply { setSize(size, size) } }
 
     private val nameOverlay: Table
     private val nameField: TextField
@@ -462,6 +489,9 @@ class GameScreen(
         applyQuality()
         MusicManager.start()
         if (resetNewGame) serviceSystem.resetNewGame()
+        // Posisi pemain tersimpan v9 (save lama -> spawn aman di depan bengkel).
+        val savedPos = serviceSystem.lastKnownPlayerPosition
+        playerController.teleportTo(savedPos.x, savedPos.z, savedPos.yaw)
         world3D.setWorkshopOpenVisual(serviceSystem.isWorkshopOpen)
 
         val touchpadStyle = Touchpad.TouchpadStyle(
@@ -966,8 +996,95 @@ class GameScreen(
             toggleShop(true)
             return
         }
+        if (focused?.kind == InteractableKind.QUEST_NPC) {
+            talkToQuestNpc(focused.id.removePrefix("quest_npc_"))
+            return
+        }
+        if (focused?.kind == InteractableKind.PAMAN) {
+            // Paman: quest mq_4 / catatan cerita ch4 didahulukan, selain
+            // itu obrolan biasa.
+            if (serviceSystem.quests.questForNpc("paman") != null ||
+                serviceSystem.story.currentNodeNpcId() == "paman"
+            ) {
+                talkToQuestNpc("paman")
+                return
+            }
+        }
         showToast(interactionSystem.interactWithFocused())
         refreshHudText()
+    }
+
+    /**
+     * Bicara ke NPC quest/cerita: quest yang bisa ditindaklanjuti dibuka
+     * sebagai dialog (intro/outro), lalu pilihan cerita node NPC ini,
+     * lalu pengingat quest yang sedang dikerjakan, terakhir sapaan.
+     * Tidak ada soft-lock: dialog selalu bisa ditutup dengan LANJUT/TUTUP.
+     */
+    private fun talkToQuestNpc(npcId: String) {
+        val actionable = serviceSystem.quests.questForNpc(npcId)
+        if (actionable != null) {
+            val result = serviceSystem.talkQuestNpc(npcId)
+            if (result != null) { showNpcDialogue(result); return }
+        }
+        if (serviceSystem.story.currentNodeNpcId() == npcId && !serviceSystem.story.isFinished) {
+            showStoryDialogue(npcId)
+            return
+        }
+        val info = serviceSystem.talkQuestNpc(npcId)
+        if (info != null) { showNpcDialogue(info); return }
+        showToast(
+            when (npcId) {
+                "wijaya" -> "Pak Wijaya: \"Jaga bengkelmu baik-baik, ${serviceSystem.playerName}.\""
+                "ratna" -> "Bu Ratna: \"Stok suku cadang aman. Mampir ke toko kalau butuh apa-apa.\""
+                "bara" -> "Bara: \"Hmph. Bengkelmu masih buka juga rupanya.\""
+                "dito" -> "Dito: \"Taman ini enak buat istirahat. Bengkelmu makin ramai ya!\""
+                else -> "Tidak ada yang perlu dibicarakan sekarang."
+            }
+        )
+        refreshHudText()
+    }
+
+    private fun showNpcDialogue(result: QuestTalkResult) {
+        closeAllOverlays()
+        storyDialogueNpcId = null
+        npcDialogueSpeaker = "${result.npcName} — ${result.title}"
+        npcDialogueLines = result.lines.ifEmpty { listOf(serviceSystem.lastStatusMessage) }
+        npcDialogueIndex = 0
+        isDialogueOpen = true
+        dialogueOverlay.isVisible = true
+        refreshDialogue()
+    }
+
+    private fun showStoryDialogue(npcId: String) {
+        closeAllOverlays()
+        val node = serviceSystem.story.getCurrentNode()
+        storyDialogueNpcId = npcId
+        npcDialogueSpeaker = node.speaker.replace("Raka", serviceSystem.playerName)
+        npcDialogueLines = listOf(node.line.replace("Raka", serviceSystem.playerName))
+        npcDialogueIndex = 0
+        isDialogueOpen = true
+        dialogueOverlay.isVisible = true
+        refreshDialogue()
+    }
+
+    /** Marker "!" mengikuti NPC tujuan: quest siap/belum intro, lalu cerita. */
+    private fun updateQuestMarker() {
+        val active = serviceSystem.quests.getActiveQuests()
+        val target = active.firstOrNull { it.stage == QuestStage.READY_TO_TURN_IN }?.definition?.npcId
+            ?: active.firstOrNull { it.stage == QuestStage.NEED_INTRO }?.definition?.npcId
+            ?: serviceSystem.story.currentNodeNpcId()
+        if (target != lastQuestMarkerId) {
+            lastQuestMarkerId = target
+            world3D.setQuestMarker(target)
+        }
+    }
+
+    /** Catat posisi pemain ke service agar autosave/manual save akurat. */
+    private fun syncPlayerPosition() {
+        serviceSystem.updateLastKnownPlayerPosition(
+            playerController.position.x, playerController.position.z,
+            playerController.currentYaw
+        )
     }
 
     private fun closeAllOverlays() {
@@ -1038,7 +1155,8 @@ class GameScreen(
         val card = overlayCard(740f)
         card.add(modernHeader("PD", dialogueSpeakerLabel, chipTeal))
             .fillX().padBottom(12f).row()
-        card.add(dialogueTextLabel).width(680f).left().padBottom(16f).row()
+        card.add(dialogueTextLabel).width(680f).left().padBottom(12f).row()
+        card.add(dialogueChoiceRow).width(680f).left().padBottom(8f).row()
         val bottom = Table()
         bottom.add(Label("Ketuk LANJUT untuk melanjutkan obrolan", smallStyle).apply { setWrap(true) }).width(448f).left().expandX()
         bottom.add(dialogueButton).size(204f, 52f).right()
@@ -1054,12 +1172,40 @@ class GameScreen(
 
     private fun showDialogue() {
         closeAllOverlays()
+        npcDialogueLines = emptyList()
+        storyDialogueNpcId = null
         isDialogueOpen = true
         dialogueOverlay.isVisible = true
         refreshDialogue()
     }
 
     private fun refreshDialogue() {
+        dialogueChoiceRow.clearChildren()
+        if (npcDialogueLines.isNotEmpty()) {
+            dialogueSpeakerLabel.setText(npcDialogueSpeaker)
+            dialogueTextLabel.setText(
+                npcDialogueLines[npcDialogueIndex.coerceIn(0, npcDialogueLines.lastIndex)]
+            )
+            val storyNpc = storyDialogueNpcId
+            if (storyNpc != null) {
+                // Pilihan cerita hanya di dialog NPC pemilik node (v9).
+                for (choice in serviceSystem.story.getCurrentNode().choices) {
+                    dialogueChoiceRow.add(actionButton(choice.label, stylePhoneSmall) {
+                        val reply = serviceSystem.chooseStoryDialogueFromNpc(storyNpc, choice.id)
+                        storyDialogueNpcId = null
+                        npcDialogueLines = listOf(reply.replace("Raka", serviceSystem.playerName))
+                        npcDialogueIndex = 0
+                        refreshDialogue()
+                        refreshHudText()
+                    }).width(680f).height(50f).left().padBottom(7f).row()
+                }
+                dialogueButton.setText("TUTUP")
+            } else {
+                val last = npcDialogueIndex >= npcDialogueLines.lastIndex
+                dialogueButton.setText(if (last) "SELESAI" else "LANJUT  >")
+            }
+            return
+        }
         val (speaker, text) = serviceSystem.introLines[serviceSystem.introIndex]
         dialogueSpeakerLabel.setText(speaker)
         dialogueTextLabel.setText(text)
@@ -1068,11 +1214,27 @@ class GameScreen(
     }
 
     private fun advanceDialogue() {
+        if (npcDialogueLines.isNotEmpty()) {
+            if (storyDialogueNpcId != null || npcDialogueIndex >= npcDialogueLines.lastIndex) {
+                // TUTUP/SELESAI: tidak memilih apa pun tidak mengunci progres.
+                npcDialogueLines = emptyList()
+                storyDialogueNpcId = null
+                isDialogueOpen = false
+                dialogueOverlay.isVisible = false
+                showToast(serviceSystem.lastStatusMessage)
+                refreshHudText()
+            } else {
+                npcDialogueIndex++
+                refreshDialogue()
+            }
+            return
+        }
         val finished = serviceSystem.advanceIntro()
         if (finished) {
             isDialogueOpen = false
             dialogueOverlay.isVisible = false
             showToast(serviceSystem.lastStatusMessage)
+            syncPlayerPosition()
             serviceSystem.saveCurrentProgress()
             refreshHudText()
         } else {
@@ -1082,6 +1244,19 @@ class GameScreen(
 
     // Untuk harness screenshot preview
     fun openDialoguePreview() = showDialogue()
+    /** Preview v9: dialog quest NPC (intro Pak Wijaya) + prompt BICARA. */
+    fun openQuestDialoguePreview() {
+        val result = serviceSystem.talkQuestNpc("wijaya")
+        if (result != null) showNpcDialogue(result) else showStoryDialogue("wijaya")
+    }
+    fun questPromptPreview() {
+        closeAllOverlays()
+        // Berdiri di depan Pak Wijaya menghadap beliau agar prompt BICARA tampil.
+        val pos = world3D.questNpcPosition("wijaya")
+        if (pos != null) playerController.teleportTo(pos.x + 1.6f, pos.z + 1.8f, -128f)
+        interactionSystem.update()
+        refreshHudText()
+    }
     fun finishIntroPreview() {
         while (!serviceSystem.introDone) serviceSystem.advanceIntro()
         isDialogueOpen = false
@@ -1245,6 +1420,7 @@ class GameScreen(
             }).width(400f).height(52f).center().padBottom(10f).row()
             pauseContentTable.add(actionButton("SIMPAN", styleGreen) {
                 // Satu-satunya pemicu toast simpan: klik manual pemain.
+                syncPlayerPosition()
                 serviceSystem.saveCurrentProgress(notify = true)
                 showToast(serviceSystem.lastStatusMessage, ToastState.SAVE_TOAST_SECONDS)
                 rebuildPauseContent()
@@ -1258,6 +1434,7 @@ class GameScreen(
             }
             pauseContentTable.add(statusCard).width(400f).center().padBottom(12f).row()
             pauseContentTable.add(actionButton("MENU UTAMA", styleDark) {
+                syncPlayerPosition()
                 serviceSystem.saveCurrentProgress()
                 MusicManager.setDucked(false)
                 game.setScreen(MainMenuScreen(game, lookSensitivity))
@@ -1295,6 +1472,28 @@ class GameScreen(
                     },
                     Triple("TINGGI", GameSettings.quality == 2) {
                         GameSettings.applyPreset(2); refresh()
+                    }
+                ))
+            )
+            // --- Durasi hari / siklus siang-malam (v9) ---
+            settingBlock(
+                "Durasi hari", GameSettings.dayLengthPresetEnum.let { "${it.label} • ${it.durationLabel}" },
+                segmentedRow(rowW, listOf(
+                    Triple("CEPAT 4m", GameSettings.dayLengthPreset == 0) {
+                        GameSettings.dayLengthPreset = 0
+                        serviceSystem.applyDayLengthSetting(); rebuildPauseContent()
+                    },
+                    Triple("NORMAL 8m", GameSettings.dayLengthPreset == 1) {
+                        GameSettings.dayLengthPreset = 1
+                        serviceSystem.applyDayLengthSetting(); rebuildPauseContent()
+                    },
+                    Triple("LAMBAT 14m", GameSettings.dayLengthPreset == 2) {
+                        GameSettings.dayLengthPreset = 2
+                        serviceSystem.applyDayLengthSetting(); rebuildPauseContent()
+                    },
+                    Triple("SGT LMBT 22m", GameSettings.dayLengthPreset == 3) {
+                        GameSettings.dayLengthPreset = 3
+                        serviceSystem.applyDayLengthSetting(); rebuildPauseContent()
                     }
                 ))
             )
@@ -1552,9 +1751,17 @@ class GameScreen(
 
     private fun buildPhoneHome() {
         val name = serviceSystem.playerName
-        phoneContentTable.add(
-            Label("Halo, $name!", whiteTitleStyle).apply { setWrap(true) }
-        ).width(324f).left().padTop(4f).row()
+        // Header logo Bengkel Life (v9) ringkas di home screen HP agar
+        // grid ikon tetap muat tanpa scroll.
+        val logoRow = Table()
+        logoImage(48f)?.let { logoRow.add(it).size(48f, 48f).padRight(10f) }
+        val logoText = Table()
+        logoText.add(Label("BENGKEL LIFE", whiteTitleStyle).apply { setEllipsis(true) })
+            .width(256f).left().row()
+        logoText.add(Label("Halo, $name!", smallStyle).apply { setEllipsis(true) })
+            .width(256f).left()
+        logoRow.add(logoText).left()
+        phoneContentTable.add(logoRow).width(324f).left().padTop(2f).padBottom(4f).row()
         phoneContentTable.add(
             Label(serviceSystem.dayCycle.getFormattedClock() + "  •  Kota Bengkel", smallStyle).apply { setWrap(true) }
         ).width(324f).left().padBottom(8f).row()
@@ -1749,6 +1956,8 @@ class GameScreen(
                     phoneContentTable.add(actionButton(loc.displayName.replace("Raka", serviceSystem.playerName), stylePhoneSmall) {
                         currentLocation = loc
                         playerController.teleportTo(loc.spawnX, loc.spawnZ, loc.spawnYaw)
+                        syncPlayerPosition()
+                        serviceSystem.saveCurrentProgress()
                         togglePhone(false)
                         showToast("Berpindah ke ${loc.displayName.replace("Raka", serviceSystem.playerName)}.")
                         refreshHudText()
@@ -1786,6 +1995,7 @@ class GameScreen(
                     ).apply { setWrap(true) }
                 ).width(324f).left().row()
                 phoneContentTable.add(actionButton("SIMPAN GAME", styleGreen) {
+                    syncPlayerPosition()
                     val ok = serviceSystem.saveCurrentProgress()
                     phoneStatusLabel.setText(
                         if (ok) "Progress game berhasil disimpan!" else "Gagal menyimpan progress."
@@ -2002,6 +2212,8 @@ class GameScreen(
                     managementContentTable.add(actionButton("Pergi ke ${loc.displayName.replace("Raka", serviceSystem.playerName)}") {
                         currentLocation = loc
                         playerController.teleportTo(loc.spawnX, loc.spawnZ, loc.spawnYaw)
+                        syncPlayerPosition()
+                        serviceSystem.saveCurrentProgress()
                         toggleManagementPanel(false)
                         showToast("Berpindah ke ${loc.displayName.replace("Raka", serviceSystem.playerName)}.")
                         refreshHudText()
@@ -2026,21 +2238,36 @@ class GameScreen(
                         Label("Cerita utama selesai. Teruskan mengembangkan bengkelmu, ${serviceSystem.playerName}!", smallStyle).apply { setWrap(true) }
                     ).width(1040f).left().padBottom(8f).row()
                 } else {
-                    managementContentTable.add(Label("${node.speaker.replace("Raka", serviceSystem.playerName)}: \"${node.line.replace("Raka", serviceSystem.playerName)}\"", smallStyle).apply { setWrap(true) })
-                        .width(1040f).left().padBottom(8f).row()
+                    // v9: pilihan cerita hanya lewat dialog NPC tujuan,
+                    // panel ini hanya memberi petunjuk siapa yang ditemui.
+                    val npcName = when (serviceSystem.story.currentNodeNpcId()) {
+                        "wijaya" -> "Pak Wijaya (depan bengkel)"
+                        "ratna" -> "Bu Ratna (Toko Suku Cadang)"
+                        "bara" -> "Bara (Bengkel Pesaing)"
+                        "paman" -> "Paman Darma (halaman bengkel, catatan meja kerja)"
+                        else -> node.speaker.replace("Raka", serviceSystem.playerName)
+                    }
+                    managementContentTable.add(
+                        Label(
+                            "Cerita berikutnya dibahas langsung dengan $npcName. " +
+                                "Datangi beliau (ikuti tanda ! di atas kepala), tekan AKSI saat prompt BICARA muncul, " +
+                                "lalu pilih jawabanmu di dialog.",
+                            smallStyle
+                        ).apply { setWrap(true) }
+                    ).width(1040f).left().padBottom(12f).row()
                 }
-                val choiceRow = Table()
-                if (!serviceSystem.story.isFinished) node.choices.forEach { ch ->
-                    choiceRow.add(actionButton(ch.label, stylePhoneSmall) {
-                        manageAction { serviceSystem.chooseStoryDialogue(ch.id) }
-                    }).size(512f, 52f).padRight(8f)
-                }
-                managementContentTable.add(choiceRow).left().padBottom(12f).row()
                 managementContentTable.add(Label("DAFTAR QUEST (MAIN & SIDE):", promptStyle)).left().padBottom(6f).row()
                 serviceSystem.quests.getAllQuests().forEach { q ->
                     val prefix = if (q.definition.category == QuestCategory.MAIN_QUEST) "[MAIN]" else "[SIDE]"
-                    val line = "$prefix ${q.definition.title} (${q.status.name}) - " +
-                        "${q.currentValue}/${q.definition.targetValue} | Hadiah: ${fmtRp(q.definition.reward.money)} + ${q.definition.reward.xp} XP"
+                    val stageText = when (q.stage) {
+                        QuestStage.LOCKED -> "terkunci"
+                        QuestStage.NEED_INTRO -> "temui ${q.definition.npcName}"
+                        QuestStage.IN_PROGRESS -> "berjalan ${q.currentValue}/${q.definition.targetValue}"
+                        QuestStage.READY_TO_TURN_IN -> "SIAP diserahkan ke ${q.definition.npcName}!"
+                        QuestStage.COMPLETED -> "selesai"
+                    }
+                    val line = "$prefix ${q.definition.title} ($stageText) - " +
+                        "${serviceSystem.quests.objectiveHint(q)} | Hadiah: ${fmtRp(q.definition.reward.money)} + ${q.definition.reward.xp} XP"
                     managementContentTable.add(Label(line, smallStyle).apply { setWrap(true) })
                         .width(1040f).left().padBottom(4f).row()
                 }
@@ -2163,6 +2390,7 @@ class GameScreen(
     }
 
     private fun refreshHudText() {
+        updateQuestMarker()
         val prog = serviceSystem.progression
         // Peralatan upgrade muncul di bengkel setelah terbeli.
         world3D.setUpgradeVisuals(
@@ -2239,7 +2467,8 @@ class GameScreen(
                 InteractableKind.WORKBENCH, InteractableKind.COMPRESSOR -> "Percepat Servis"
                 InteractableKind.PARTS_RACK -> "Restok Suku Cadang"
                 InteractableKind.SHOP_CASHIER -> "Belanja / Upgrade Tas"
-                InteractableKind.PAMAN -> "Ngobrol"
+                InteractableKind.PAMAN -> "BICARA"
+                InteractableKind.QUEST_NPC -> "BICARA"
             }
             targetPromptLabel.setTextIfChanged("[ ${focused.label} — $actionHint ]")
         } else {
@@ -2261,6 +2490,12 @@ class GameScreen(
                 playerController.update(clampedDelta, touchpad)
                 serviceSystem.update(clampedDelta)
                 interactionSystem.update()
+                // Posisi terakhir untuk autosave momen penting (tanpa simpan per frame).
+                positionSaveTimer += clampedDelta
+                if (positionSaveTimer >= 2f) {
+                    positionSaveTimer = 0f
+                    syncPlayerPosition()
+                }
             }
 
             val activeOrder = serviceSystem.activeOrder
@@ -2309,7 +2544,10 @@ class GameScreen(
 
     /** Aplikasi di-background (tombol Home/recents): simpan dulu. */
     override fun pause() {
-        if (!disposed) serviceSystem.saveCurrentProgress()
+        if (!disposed) {
+            syncPlayerPosition()
+            serviceSystem.saveCurrentProgress()
+        }
     }
 
     override fun resume() {
@@ -2323,6 +2561,7 @@ class GameScreen(
     override fun dispose() {
         if (disposed) return
         disposed = true
+        syncPlayerPosition()
         serviceSystem.saveCurrentProgress()
         playerController.dispose()
         hudStage.dispose()

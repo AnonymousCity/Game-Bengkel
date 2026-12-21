@@ -10,6 +10,12 @@ import com.badlogic.gdx.math.Vector3
  */
 object BangunanAsset {
 
+    /** Tandai part kecil sebagai detail LOD (dilewati dari jauh). */
+    private fun detail(part: AssetPart, level: Int = 1): AssetPart {
+        part.detailLevel = level
+        return part
+    }
+
     private fun windowUnit(
         b: AssetBuilder, g: AssetGroup, x: Float, y: Float, z: Float,
         w: Float, h: Float, ry: Float = 0f
@@ -125,6 +131,26 @@ object BangunanAsset {
         for (i in 0 until 5) {
             b.box(g, 2.9f - (i % 3) * 0.5f, 0.05f, 0.03f, 6.35f, 3.25f - i * 0.28f, -9.65f, Palette.WHITE, alpha = 0.8f)
         }
+        // ---- Detail fasad v9: lis oranye/teal, lampu fasad, rambu parkir ----
+        val teal = col(0x12808A)
+        detail(b.box(g, 24.4f, 0.18f, 0.08f, 0f, 3.92f, 10.34f, Palette.ORANGE, gloss = true))
+        detail(b.box(g, 24.4f, 0.12f, 0.08f, 0f, 3.72f, 10.34f, teal, gloss = true))
+        for (px in listOf(-11.6f, -5.8f, 0f, 5.8f, 11.6f)) {
+            detail(b.box(g, 0.70f, 0.16f, 0.70f, px, 4.02f, 10f, teal, gloss = true))
+        }
+        // lampu fasad di bawah balok (material unik + lightKind 3: menyala malam,
+        // part ini dikeluarkan dari merge statis oleh WorkshopWorld3D)
+        for (lx in listOf(-8.7f, -2.9f, 2.9f, 8.7f)) {
+            detail(b.box(g, 0.34f, 0.10f, 0.22f, lx, 3.86f, 10.42f, Palette.STEEL_DARK))
+            val lamp = b.box(g, 0.28f, 0.07f, 0.16f, lx, 3.79f, 10.42f,
+                Palette.HEADLIGHT, emissive = true, unique = true)
+            lamp.lightKind = 3
+            detail(lamp)
+        }
+        // rambu parkir "P" di pilar kanan + garis parkir halaman
+        detail(b.box(g, 0.62f, 0.62f, 0.06f, 11.6f, 2.55f, 10.36f, col(0x1F5FA8), gloss = true))
+        detail(b.box(g, 0.34f, 0.42f, 0.03f, 11.6f, 2.55f, 10.41f, Palette.WHITE), 2)
+        detail(b.box(g, 0.20f, 0.24f, 0.03f, 11.66f, 2.63f, 10.43f, col(0x1F5FA8)), 2)
         return g
     }
 
@@ -288,9 +314,9 @@ object BangunanAsset {
                 Palette.STEEL_DARK, rx = -14f, divisions = 8)
         }
         // gerobak sorong + tumpukan pasir & kerikil di samping
-        wheelbarrow(b, g, -6.6f, 7.6f, 24f)
-        b.cone(g, 1.15f, 0.95f, 7.6f, 0.48f, 6.9f, Palette.SAND, divisions = 22)
-        b.cone(g, 0.95f, 0.80f, 6.1f, 0.40f, 7.8f, col(0x8A8D90), divisions = 22)
+        wheelbarrow(b, g, -6.6f, 6.7f, 24f)
+        b.cone(g, 1.0f, 0.85f, 7.3f, 0.43f, 5.9f, Palette.SAND, divisions = 18)
+        b.cone(g, 0.8f, 0.70f, 5.9f, 0.35f, 6.1f, col(0x8A8D90), divisions = 18)
         // tangga sandar
         for (sx in listOf(-0.24f, 0.24f)) {
             b.box(g, 0.07f, 3.6f, 0.05f, -7.15f + sx, 1.72f, 4.55f, Palette.CHROME, rx = -15f, gloss = true)
@@ -401,38 +427,93 @@ object BangunanAsset {
         return g
     }
 
-    /** Rumah pemain: atap genteng, teras, pagar. */
-    fun rumah(b: AssetBuilder): AssetGroup {
+    /**
+     * Rumah tinggal: atap genteng, teras, fondasi, pagar+gerbang,
+     * jalur masuk, taman depan, mailbox. Hadap +Z; badan 9x7 m,
+     * teras sampai z 5,3 dan pagar depan z 5,5 (footprint audit
+     * badan+teras), pagar samping x +-4,85, belakang z -3,65.
+     * Warna dinding/atap/aksen bisa divariasikan per rumah.
+     */
+    fun rumah(
+        b: AssetBuilder,
+        wall: Color = col(0xF0E4CC),
+        roof: Color = col(0xA84A32),
+        accent: Color = Palette.WOOD_DARK
+    ): AssetGroup {
         val g = AssetGroup()
-        b.box(g, 9f, 3.6f, 7f, 0f, 1.8f, 0f, col(0xF0E4CC))
+        // fondasi beton + badan + band bata bawah
+        b.box(g, 9.3f, 0.35f, 7.3f, 0f, 0.17f, 0f, Palette.CONCRETE)
+        b.box(g, 9f, 3.6f, 7f, 0f, 1.8f, 0f, wall)
         b.box(g, 9.1f, 0.8f, 7.1f, 0f, 0.4f, 0f, Palette.WHITE, tex = "wall_brick.png")
-        // atap pelana genteng
-        b.box(g, 10.0f, 0.16f, 4.6f, 0f, 4.55f, -1.85f, col(0xA84A32), rx = -26f)
-        b.box(g, 10.0f, 0.16f, 4.6f, 0f, 4.55f, 1.85f, col(0xB3553A), rx = 26f)
-        b.box(g, 10.0f, 0.20f, 0.4f, 0f, 5.52f, 0f, col(0x8E3E2A))
-        // teras + tiang
-        b.box(g, 6.5f, 0.14f, 2.2f, 0f, 0.07f, 4.55f, Palette.CONCRETE)
-        b.box(g, 6.8f, 0.12f, 2.5f, 0f, 2.85f, 4.55f, col(0xA84A32), rx = 10f)
+        // atap pelana genteng + lisplang aksen
+        b.box(g, 10.0f, 0.16f, 4.6f, 0f, 4.55f, -1.85f, roof, rx = -26f)
+        b.box(g, 10.0f, 0.16f, 4.6f, 0f, 4.55f, 1.85f, roof, rx = 26f)
+        b.box(g, 10.0f, 0.20f, 0.4f, 0f, 5.52f, 0f, accent)
+        detail(b.box(g, 9.6f, 0.14f, 0.10f, 0f, 3.68f, 3.56f, accent))
+        // teras + tiang + atap teras
+        b.box(g, 6.5f, 0.14f, 1.9f, 0f, 0.07f, 4.4f, Palette.CONCRETE)
+        b.box(g, 6.8f, 0.12f, 2.2f, 0f, 2.85f, 4.4f, roof, rx = 10f)
         for (px in listOf(-3.0f, 3.0f)) {
-            b.cylinder(g, 0.09f, 2.75f, px, 1.38f, 5.55f, Palette.WHITE)
+            b.cylinder(g, 0.09f, 2.75f, px, 1.38f, 5.15f, Palette.WHITE)
         }
-        b.box(g, 1.15f, 2.35f, 0.12f, 0f, 1.18f, 3.53f, Palette.WOOD_DARK, tex = "wood_planks.png")
-        b.sphere(g, 0.05f, 0.42f, 1.18f, 3.63f, Palette.CHROME, gloss = true)
+        // pintu + jendela + lampu teras kecil
+        b.box(g, 1.15f, 2.35f, 0.12f, 0f, 1.18f, 3.53f, accent, tex = "wood_planks.png")
+        detail(b.sphere(g, 0.05f, 0.42f, 1.18f, 3.63f, Palette.CHROME, gloss = true), 2)
         windowUnit(b, g, -2.8f, 1.85f, 3.53f, 1.7f, 1.5f)
         windowUnit(b, g, 2.8f, 1.85f, 3.53f, 1.7f, 1.5f)
+        detail(b.box(g, 0.16f, 0.22f, 0.10f, 0.85f, 2.45f, 3.58f, Palette.HEADLIGHT, emissive = true))
+        // jalur masuk: lempeng batu dari gerbang ke pintu (di atas teras/halaman)
+        for (i in 0 until 3) {
+            detail(b.box(g, 1.25f, 0.05f, 0.55f, 0f, 0.16f, 3.95f + i * 0.62f, Palette.CURB))
+        }
         // kursi teras + pot tanaman
         for (cx in listOf(-2.2f, 2.2f)) {
-            b.box(g, 0.62f, 0.08f, 0.58f, cx, 0.48f, 4.7f, Palette.WOOD)
-            b.box(g, 0.62f, 0.70f, 0.08f, cx, 0.85f, 4.42f, Palette.WOOD, rx = -8f)
+            detail(b.box(g, 0.62f, 0.08f, 0.58f, cx, 0.48f, 4.55f, Palette.WOOD))
+            detail(b.box(g, 0.62f, 0.70f, 0.08f, cx, 0.85f, 4.28f, Palette.WOOD, rx = -8f))
             for (lx in listOf(-0.25f, 0.25f)) {
-                b.box(g, 0.07f, 0.48f, 0.07f, cx + lx, 0.24f, 4.92f, Palette.WOOD_DARK)
+                detail(b.box(g, 0.07f, 0.48f, 0.07f, cx + lx, 0.24f, 4.78f, Palette.WOOD_DARK))
             }
         }
-        for (px in listOf(-3.6f, 3.6f)) {
-            b.cylinder(g, 0.26f, 0.42f, px, 0.21f, 5.5f, Palette.BRICK, divisions = 16)
-            b.sphere(g, 0.34f, px, 0.68f, 5.5f, Palette.LEAF, sy = 0.85f)
-            b.sphere(g, 0.24f, px + 0.18f, 0.88f, 5.42f, Palette.LEAF_LIGHT)
+        for (px in listOf(-3.7f, 3.7f)) {
+            detail(b.cylinder(g, 0.26f, 0.42f, px, 0.21f, 5.0f, Palette.BRICK, divisions = 12))
+            detail(b.sphere(g, 0.34f, px, 0.68f, 5.0f, Palette.LEAF, sy = 0.85f))
+            detail(b.sphere(g, 0.24f, px + 0.18f, 0.88f, 4.92f, Palette.LEAF_LIGHT))
         }
+        // taman depan: bedeng bunga di kiri-kanan jalur masuk
+        for (side in listOf(-1f, 1f)) {
+            detail(b.box(g, 2.6f, 0.18f, 0.85f, side * 2.55f, 0.09f, 5.05f, Palette.WOOD_DARK))
+            detail(b.box(g, 2.45f, 0.10f, 0.70f, side * 2.55f, 0.20f, 5.05f, Palette.GRASS_DARK))
+            for (i in 0 until 4) {
+                detail(b.sphere(g, 0.13f, side * (1.55f + i * 0.65f), 0.34f, 5.05f,
+                    if (i % 2 == 0) Palette.LEAF_LIGHT else col(0xE86A9A), sy = 0.8f), 2)
+            }
+        }
+        // pagar keliling rendah + gerbang depan (celah x -0,8..0,8)
+        val fence = col(0x8A6A52)
+        fun fenceRun(x1: Float, z1: Float, x2: Float, z2: Float) {
+            val len = kotlin.math.max(kotlin.math.abs(x2 - x1), kotlin.math.abs(z2 - z1))
+            val alongX = kotlin.math.abs(x2 - x1) >= kotlin.math.abs(z2 - z1)
+            detail(b.box(g, if (alongX) len else 0.09f, 0.55f, if (alongX) 0.09f else len,
+                (x1 + x2) / 2f, 0.42f, (z1 + z2) / 2f, fence))
+            detail(b.box(g, if (alongX) len else 0.13f, 0.08f, if (alongX) 0.13f else len,
+                (x1 + x2) / 2f, 0.74f, (z1 + z2) / 2f, accent))
+            val posts = (len / 2.4f).toInt().coerceAtLeast(1)
+            for (i in 0..posts) {
+                val t = i.toFloat() / posts
+                detail(b.box(g, 0.14f, 0.92f, 0.14f,
+                    x1 + (x2 - x1) * t, 0.46f, z1 + (z2 - z1) * t, accent))
+            }
+        }
+        fenceRun(-4.85f, 5.5f, -0.8f, 5.5f)
+        fenceRun(0.8f, 5.5f, 4.85f, 5.5f)
+        fenceRun(-4.85f, -3.65f, -4.85f, 5.5f)
+        fenceRun(4.85f, -3.65f, 4.85f, 5.5f)
+        fenceRun(-4.85f, -3.65f, 4.85f, -3.65f)
+        // daun gerbang setengah terbuka + mailbox di samping gerbang
+        detail(b.box(g, 1.5f, 0.62f, 0.06f, -0.15f, 0.45f, 5.28f, Palette.STEEL_DARK, ry = 32f))
+        detail(b.cylinder(g, 0.045f, 0.95f, 1.15f, 0.48f, 5.35f, Palette.STEEL_DARK, divisions = 8))
+        detail(b.box(g, 0.42f, 0.30f, 0.28f, 1.15f, 1.08f, 5.35f, col(0xB3271E), gloss = true))
+        detail(b.box(g, 0.46f, 0.07f, 0.32f, 1.15f, 1.26f, 5.35f, Palette.STEEL_DARK))
         return g
     }
 
@@ -450,6 +531,11 @@ object BangunanAsset {
         b.box(g, 1.1f, 2.4f, 0.12f, 3.9f, 1.2f, 4.03f, Palette.BLACK)
         mergeInto(g, AlatBengkelAsset.tumpukanBan(b, 5), 5.6f, 4.8f, -8f)
         mergeInto(g, AlatBengkelAsset.drumOli(b, Palette.BLACK), -5.9f, 4.7f, 20f)
+        // fondasi + apron beton depan + lis merah fasad
+        b.box(g, 11.3f, 0.32f, 8.3f, 0f, 0.16f, 0f, Palette.CONCRETE)
+        b.box(g, 11.6f, 0.07f, 2.0f, 0f, 0.035f, 5.0f, Palette.CONCRETE, tex = "floor_concrete.png")
+        detail(b.box(g, 11.1f, 0.20f, 0.08f, 0f, 3.62f, 4.04f, col(0xC01616), gloss = true))
+        detail(b.box(g, 11.1f, 0.12f, 0.08f, 0f, 3.40f, 4.04f, Palette.WHITE))
         return g
     }
 
@@ -477,6 +563,13 @@ object BangunanAsset {
         b.box(g, 6.4f, 0.95f, 0.14f, 0f, 5.95f, 3.58f, awning, gloss = true)
         b.box(g, 0.85f, 0.65f, 0.35f, 3.4f, 4.35f, 3.65f, Palette.WHITE)
         b.cylinder(g, 0.24f, 0.06f, 3.4f, 4.35f, 3.85f, Palette.STEEL_DARK, rx = 90f, divisions = 16)
+        // fondasi + undakan etalase + garis papan nama + gagang pintu
+        b.box(g, 9.3f, 0.32f, 7.3f, 0f, 0.16f, 0f, Palette.CONCRETE)
+        b.box(g, 8.8f, 0.10f, 1.1f, 0f, 0.05f, 4.05f, Palette.CURB)
+        detail(b.box(g, 6.4f, 0.16f, 0.05f, 0f, 5.72f, 3.67f, Palette.WHITE))
+        detail(b.box(g, 4.6f, 0.13f, 0.05f, -0.6f, 6.12f, 3.67f, Palette.WHITE), 2)
+        detail(b.box(g, 0.05f, 0.55f, 0.05f, 2.18f, 1.25f, 3.62f, Palette.CHROME, gloss = true), 2)
+        detail(b.box(g, 9.15f, 0.14f, 0.08f, 0f, 3.02f, 3.54f, awning, gloss = true))
         return g
     }
 
@@ -502,7 +595,11 @@ object BangunanAsset {
         b.cylinder(g, 0.20f, 0.5f, 0f, 0.25f, 0f, Palette.STEEL_DARK, divisions = 12)
         b.tube(g, Vector3(0f, 5.15f, 0f), Vector3(0f, 5.45f, 1.35f), 0.055f, Palette.STEEL_DARK)
         b.box(g, 0.34f, 0.14f, 0.85f, 0f, 5.42f, 1.55f, Palette.STEEL_DARK)
-        b.box(g, 0.26f, 0.06f, 0.72f, 0f, 5.34f, 1.55f, Palette.HEADLIGHT, emissive = true)
+        // kepala lampu: material unik + lightKind 3 supaya WorkshopWorld3D
+        // bisa menyalakannya malam hari (part ini tidak ikut merge statis)
+        val head = b.box(g, 0.26f, 0.06f, 0.72f, 0f, 5.34f, 1.55f,
+            Palette.HEADLIGHT, emissive = true, unique = true)
+        head.lightKind = 3
         return g
     }
 
@@ -516,6 +613,109 @@ object BangunanAsset {
             val a = i * 1.05f
             b.sphere(g, 0.055f, kotlin.math.cos(a) * 0.42f, 0.55f + (i % 3) * 0.09f,
                 kotlin.math.sin(a) * 0.36f, col(0xE86A9A), emissive = true)
+        }
+        return g
+    }
+
+    /**
+     * Gudang/industri kecil: badan 11x7 m, atap seng miring, pintu
+     * geser besar + loading dock di depan (+Z), ventilasi, drum/palet.
+     */
+    fun gudang(b: AssetBuilder, wall: Color, accent: Color): AssetGroup {
+        val g = AssetGroup()
+        b.box(g, 11.3f, 0.35f, 7.3f, 0f, 0.17f, 0f, Palette.CONCRETE)
+        b.box(g, 11f, 4.6f, 7f, 0f, 2.3f, 0f, wall)
+        b.box(g, 11.1f, 0.9f, 7.1f, 0f, 0.45f, 0f, accent)
+        // atap seng satu miring + lis
+        b.box(g, 11.7f, 0.14f, 7.9f, 0f, 4.95f, 0.1f, Palette.WHITE, tex = "roof_metal.png", rx = 6f)
+        detail(b.box(g, 11.7f, 0.30f, 0.12f, 0f, 4.62f, 3.98f, accent, gloss = true))
+        // pintu geser besar berbilah + rel
+        for (i in 0 until 8) {
+            detail(b.box(g, 4.6f, 0.34f, 0.08f, -2.2f, 0.75f + i * 0.36f, 3.54f,
+                if (i % 2 == 0) Palette.STEEL else col(0x8B939C), gloss = true))
+        }
+        detail(b.box(g, 5.0f, 0.10f, 0.12f, -2.2f, 3.78f, 3.56f, Palette.STEEL_DARK))
+        // pintu orang + jendela tinggi + ventilasi
+        b.box(g, 1.05f, 2.3f, 0.12f, 3.4f, 1.15f, 3.54f, Palette.STEEL_DARK)
+        detail(b.sphere(g, 0.05f, 3.05f, 1.15f, 3.63f, Palette.CHROME, gloss = true), 2)
+        windowUnit(b, g, 1.2f, 3.35f, 3.54f, 2.0f, 0.9f)
+        windowUnit(b, g, 4.3f, 3.35f, 3.54f, 1.4f, 0.9f)
+        for (i in 0 until 3) {
+            detail(b.box(g, 1.6f, 0.09f, 0.06f, -4.4f, 3.9f + i * 0.18f, 3.54f, Palette.STEEL_DARK))
+        }
+        // loading dock + tangga kecil + palet & drum di apron
+        b.box(g, 6.4f, 0.55f, 1.1f, -1.6f, 0.28f, 4.05f, Palette.CONCRETE)
+        detail(b.box(g, 6.4f, 0.10f, 0.14f, -1.6f, 0.60f, 4.62f, Palette.YELLOW_LINE))
+        for (i in 0 until 3) {
+            detail(b.box(g, 0.9f, 0.16f, 0.34f, 2.3f, 0.10f + i * 0.17f, 4.45f - i * 0.30f, Palette.CONCRETE))
+        }
+        for (i in 0 until 3) {
+            detail(b.box(g, 1.15f, 0.09f, 1.0f, 4.35f, 0.16f + i * 0.13f, 4.25f, Palette.WOOD, ry = i * 7f))
+        }
+        mergeInto(g, AlatBengkelAsset.drumOli(b, accent), -5.0f, 4.35f, 15f)
+        // papan nama polos berwarna aksen
+        detail(b.box(g, 5.6f, 0.85f, 0.14f, 0.6f, 4.15f, 3.60f, accent, gloss = true))
+        detail(b.box(g, 4.2f, 0.16f, 0.05f, 0.3f, 4.28f, 3.70f, Palette.WHITE), 2)
+        detail(b.box(g, 3.0f, 0.13f, 0.05f, -0.2f, 4.02f, 3.70f, Palette.WHITE), 2)
+        return g
+    }
+
+    /** Bangku taman: dudukan kayu + sandaran + kaki besi. Hadap +Z. */
+    fun bangku(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        for (i in 0 until 3) {
+            detail(b.box(g, 1.9f, 0.06f, 0.16f, 0f, 0.46f, -0.20f + i * 0.20f, Palette.WOOD))
+        }
+        for (i in 0 until 2) {
+            detail(b.box(g, 1.9f, 0.15f, 0.05f, 0f, 0.72f + i * 0.24f, -0.30f - i * 0.05f, Palette.WOOD, rx = -12f))
+        }
+        for (side in listOf(-1f, 1f)) {
+            detail(b.box(g, 0.08f, 0.46f, 0.55f, side * 0.82f, 0.23f, 0f, Palette.STEEL_DARK))
+            detail(b.box(g, 0.08f, 0.62f, 0.08f, side * 0.82f, 0.72f, -0.30f, Palette.STEEL_DARK, rx = -12f))
+            detail(b.box(g, 0.08f, 0.06f, 0.55f, side * 0.82f, 0.66f, 0.02f, Palette.WOOD_DARK))
+        }
+        return g
+    }
+
+    /** Rambu berhenti: tiang + papan segi delapan merah-putih. Hadap +Z. */
+    fun rambuStop(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        b.cylinder(g, 0.045f, 2.6f, 0f, 1.3f, 0f, Palette.STEEL, divisions = 10)
+        detail(b.box(g, 0.72f, 0.72f, 0.05f, 0f, 2.55f, 0f, col(0xC01616), rz = 0f, gloss = true))
+        detail(b.box(g, 0.72f, 0.72f, 0.04f, 0f, 2.55f, -0.01f, col(0xC01616), rz = 45f, gloss = true))
+        detail(b.box(g, 0.46f, 0.14f, 0.03f, 0f, 2.55f, 0.045f, Palette.WHITE), 2)
+        return g
+    }
+
+    /** Rambu penunjuk arah distrik: tiang + papan warna + panah putih. */
+    fun rambuArah(b: AssetBuilder, board: Color, arrowRight: Boolean = true): AssetGroup {
+        val g = AssetGroup()
+        val dir = if (arrowRight) 1f else -1f
+        b.cylinder(g, 0.05f, 2.9f, 0f, 1.45f, 0f, Palette.STEEL_DARK, divisions = 10)
+        detail(b.box(g, 1.7f, 0.52f, 0.07f, dir * 0.35f, 2.62f, 0f, board, gloss = true))
+        detail(b.box(g, 0.95f, 0.13f, 0.03f, dir * 0.18f, 2.70f, 0.055f, Palette.WHITE), 2)
+        detail(b.box(g, 0.65f, 0.11f, 0.03f, dir * 0.03f, 2.50f, 0.055f, Palette.WHITE), 2)
+        detail(b.cone(g, 0.17f, 0.34f, dir * 0.95f, 2.62f, 0.055f, Palette.WHITE, rz = dir * -90f, divisions = 10), 2)
+        detail(b.box(g, 1.7f, 0.52f, 0.07f, dir * 0.35f, 2.02f, 0f, Palette.WHITE, gloss = true))
+        detail(b.box(g, 1.05f, 0.12f, 0.03f, dir * 0.22f, 2.02f, 0.055f, board), 2)
+        return g
+    }
+
+    /** Air mancur taman sederhana: bak bundar, pilar, pancuran tipis. */
+    fun airMancur(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        b.cylinder(g, 2.3f, 0.55f, 0f, 0.28f, 0f, Palette.CONCRETE, divisions = 20)
+        b.cylinder(g, 2.05f, 0.14f, 0f, 0.52f, 0f, col(0x4E9BB8), divisions = 20, gloss = true, alpha = 0.85f)
+        b.cylinder(g, 0.30f, 1.15f, 0f, 0.95f, 0f, Palette.CURB, divisions = 14)
+        b.cylinder(g, 0.85f, 0.16f, 0f, 1.58f, 0f, Palette.CONCRETE, divisions = 16)
+        b.cylinder(g, 0.72f, 0.08f, 0f, 1.68f, 0f, col(0x6FB6CC), divisions = 16, alpha = 0.85f)
+        detail(b.sphere(g, 0.20f, 0f, 1.92f, 0f, Palette.CURB))
+        // pancuran: kerucut air tipis transparan (detail, hilang dari jauh)
+        detail(b.cone(g, 0.55f, 0.85f, 0f, 1.55f, 0f, col(0xBFE3F2), divisions = 14, emissive = true))
+        for (i in 0 until 6) {
+            val a = i * 1.047f
+            detail(b.cylinder(g, 0.035f, 0.75f, kotlin.math.cos(a) * 0.85f, 1.18f,
+                kotlin.math.sin(a) * 0.85f, col(0xBFE3F2), divisions = 6, alpha = 0.7f), 2)
         }
         return g
     }

@@ -34,7 +34,7 @@ class WorldInteractionSystem(
     fun interactWithFocused(): String {
         val target = focusedTarget
         if (target == null) {
-            return "Arahkan bidikan ke Paman Darma, kendaraan servis, meja kerja, rak suku cadang, atau kompresor."
+            return "Arahkan bidikan ke NPC quest, Paman Darma, kendaraan servis, meja kerja, rak suku cadang, atau kompresor."
         }
 
         return when (target.kind) {
@@ -53,7 +53,15 @@ class WorldInteractionSystem(
                 serviceSystem.lastStatusMessage
             }
             InteractableKind.SHOP_CASHIER -> "Kasir toko siap melayani. (Menu toko dibuka dari layar)"
-            InteractableKind.PAMAN -> serviceSystem.talkToUncle()
+            InteractableKind.PAMAN -> {
+                // Quest Paman (mq_4) didahulukan dari obrolan santai.
+                if (serviceSystem.quests.questForNpc("paman") != null) {
+                    questNpcFallback("paman", target.label)
+                } else {
+                    serviceSystem.talkToUncle()
+                }
+            }
+            InteractableKind.QUEST_NPC -> questNpcFallback(npcIdFromTargetId(target.id), target.label)
             InteractableKind.COMPRESSOR -> {
                 val active = serviceSystem.activeOrder
                 if (active != null && active.status == ServiceTaskStatus.IN_SERVICE) {
@@ -63,6 +71,37 @@ class WorldInteractionSystem(
                     "Kompresor siap digunakan untuk mempercepat pekerjaan saat servis berjalan."
                 }
             }
+        }
+    }
+
+    /** "quest_npc_wijaya"/"quest_wijaya"/"npc_wijaya"/"wijaya" -> "wijaya". */
+    private fun npcIdFromTargetId(targetId: String): String {
+        var id = targetId.trim().lowercase()
+        for (prefix in listOf("quest_npc_", "quest_", "npc_")) {
+            if (id.startsWith(prefix)) {
+                id = id.removePrefix(prefix)
+                break
+            }
+        }
+        return id
+    }
+
+    /**
+     * Fallback aman bicara NPC quest (v9). GameScreen normalnya menangani
+     * dialog quest sebelum interactWithFocused; di sini quest tidak pernah
+     * diselesaikan diam-diam — intro/outro berjalan lewat talkQuestNpc dan
+     * hasilnya diringkas jadi satu pesan.
+     */
+    private fun questNpcFallback(npcId: String, label: String): String {
+        val result = serviceSystem.talkQuestNpc(npcId)
+            ?: return "Tidak ada quest dari $label saat ini."
+        val firstLine = result.lines.firstOrNull().orEmpty()
+        return when {
+            result.completedNow ->
+                "${result.npcName}: \"$firstLine\" ${serviceSystem.lastStatusMessage}"
+            result.lines.size > 1 ->
+                "${result.npcName}: \"$firstLine\" ${serviceSystem.lastStatusMessage}"
+            else -> "${result.npcName}: \"$firstLine\""
         }
     }
 

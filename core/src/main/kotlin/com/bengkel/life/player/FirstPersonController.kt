@@ -25,6 +25,8 @@ class FirstPersonController(
 
     val position: Vector3 = Vector3(startPosition)
     private var yaw: Float = -90f
+    /** Yaw kamera saat ini (derajat), untuk save posisi pemain v9. */
+    val currentYaw: Float get() = yaw
     private var pitch: Float = 0f
 
     private var lastTouchX: Float? = null

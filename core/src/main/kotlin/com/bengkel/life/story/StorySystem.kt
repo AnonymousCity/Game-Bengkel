@@ -156,6 +156,27 @@ class StorySystem {
 
     fun getCurrentNode(): DialogueNode = nodes[activeNodeId] ?: nodes.values.first()
 
+    /**
+     * Id NPC pemilik node cerita [nodeId] (v9): pilihan cerita hanya
+     * dibahas lewat NPC ini. ch4 adalah catatan di meja kerja ayah,
+     * dibahas bersama Paman Darma ("paman").
+     */
+    fun nodeNpcId(nodeId: String): String? = when (nodeId) {
+        "ch1_wijaya_1" -> "wijaya"
+        "ch2_ratna_1" -> "ratna"
+        "ch3_bara_1" -> "bara"
+        "ch4_father_docs" -> "paman"
+        else -> null
+    }
+
+    /**
+     * Id NPC yang harus ditemui untuk pilihan cerita saat ini, atau null
+     * bila cerita utama sudah selesai. Nilai: "wijaya" (ch1), "ratna"
+     * (ch2), "bara" (ch3), "paman" (ch4, catatan di meja kerja).
+     */
+    fun currentNodeNpcId(): String? =
+        if (isFinished) null else nodeNpcId(activeNodeId)
+
     fun getRelation(npcId: NpcId): Int = npcRelations[npcId] ?: 0
 
     fun getAllRelationsSnapshot(): Map<String, Int> =

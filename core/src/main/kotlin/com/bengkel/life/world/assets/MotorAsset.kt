@@ -70,7 +70,8 @@ object MotorAsset {
         type: MotorType,
         bodyColor: Color,
         rider: PengendaraLook?,
-        passenger: PengendaraLook? = null
+        passenger: PengendaraLook? = null,
+        topBox: Boolean = false
     ): AssetGroup {
         val g = AssetGroup()
         val matic = type == MotorType.MATIC
@@ -107,9 +108,16 @@ object MotorAsset {
             // tameng kaki depan (leg shield) + dasi + lampu utama
             b.box(g, 0.46f, 0.78f, 0.16f, 0f, 0.68f, 0.52f, bodyColor, rx = 14f, gloss = true)
             b.sphere(g, 0.24f, 0f, 0.98f, 0.50f, bodyColor, sx = 1.0f, sy = 0.85f, sz = 0.72f, gloss = true)
-            b.box(g, 0.30f, 0.16f, 0.07f, 0f, 1.00f, 0.63f, Palette.HEADLIGHT, rx = 14f, emissive = true, gloss = true)
+            val headMatic = b.box(g, 0.30f, 0.16f, 0.07f, 0f, 1.00f, 0.63f,
+                Palette.HEADLIGHT, rx = 14f, emissive = true, gloss = true, unique = true)
+            headMatic.lightKind = 1
+            detail(b.box(g, 0.26f, 0.03f, 0.03f, 0f, 1.07f, 0.65f, col(0xDFF4FF), rx = 14f, emissive = true), 2)
             for (side in listOf(-1f, 1f)) {
                 detail(b.box(g, 0.10f, 0.09f, 0.06f, side * 0.21f, 0.92f, 0.60f, col(0xF59A23), emissive = true))
+                // striping tameng + bodi samping
+                detail(b.box(g, 0.03f, 0.09f, 0.55f, side * 0.235f, 0.72f, 0.50f, Palette.WHITE, rx = 14f))
+                detail(b.box(g, 0.03f, 0.08f, 0.80f, side * 0.22f, 0.70f, -0.52f, Palette.WHITE, rx = -6f))
+                detail(b.box(g, 0.03f, 0.04f, 0.80f, side * 0.22f, 0.60f, -0.52f, Palette.BLACK, rx = -6f), 2)
             }
             // dek pijakan kaki + tunnel tengah
             b.box(g, 0.44f, 0.07f, 0.62f, 0f, 0.30f, 0.12f, Palette.BLACK)
@@ -120,7 +128,10 @@ object MotorAsset {
             b.box(g, 0.40f, 0.13f, 1.02f, 0f, 0.88f, -0.48f, Palette.BLACK, rx = -3f)
             b.box(g, 0.36f, 0.06f, 0.30f, 0f, 0.96f, -0.86f, Palette.BLACK, rx = -3f)
             detail(b.tube(g, Vector3(-0.16f, 0.86f, -0.98f), Vector3(0.16f, 0.86f, -0.98f), 0.024f, Palette.CHROME, gloss = true))
-            b.box(g, 0.26f, 0.11f, 0.06f, 0f, 0.72f, -1.06f, Palette.TAILLIGHT, emissive = true)
+            val tailMatic = b.box(g, 0.26f, 0.11f, 0.06f, 0f, 0.72f, -1.06f,
+                Palette.TAILLIGHT, emissive = true, unique = true)
+            tailMatic.lightKind = 2
+            detail(b.box(g, 0.16f, 0.04f, 0.03f, 0f, 0.55f, -1.08f, Palette.TAILLIGHT, emissive = true), 2)
             // knalpot + cover CVT
             b.cylinder(g, 0.075f, 0.62f, 0.24f, 0.34f, -0.55f, Palette.STEEL_DARK, rx = 90f, gloss = true)
             b.cylinder(g, 0.085f, 0.30f, 0.24f, 0.36f, -0.78f, Palette.CHROME, rx = 90f, gloss = true)
@@ -133,11 +144,16 @@ object MotorAsset {
         } else {
             // bebek: sayap depan, tangki, mesin, jok, knalpot panjang
             b.box(g, 0.40f, 0.62f, 0.13f, 0f, 0.72f, 0.50f, bodyColor, rx = 16f, gloss = true)
-            b.box(g, 0.26f, 0.15f, 0.07f, 0f, 1.00f, 0.60f, Palette.HEADLIGHT, rx = 16f, emissive = true, gloss = true)
+            val headBebek = b.box(g, 0.26f, 0.15f, 0.07f, 0f, 1.00f, 0.60f,
+                Palette.HEADLIGHT, rx = 16f, emissive = true, gloss = true, unique = true)
+            headBebek.lightKind = 1
+            detail(b.box(g, 0.22f, 0.03f, 0.03f, 0f, 1.07f, 0.62f, col(0xDFF4FF), rx = 16f, emissive = true), 2)
             for (side in listOf(-1f, 1f)) {
                 detail(b.box(g, 0.09f, 0.08f, 0.06f, side * 0.19f, 0.90f, 0.57f, col(0xF59A23), emissive = true))
-                // sayap samping
+                // sayap samping + striping
                 b.box(g, 0.05f, 0.34f, 0.72f, side * 0.20f, 0.58f, 0.10f, bodyColor, rx = -6f, gloss = true)
+                detail(b.box(g, 0.03f, 0.08f, 0.62f, side * 0.235f, 0.62f, 0.10f, Palette.WHITE, rx = -6f))
+                detail(b.box(g, 0.03f, 0.07f, 0.40f, side * 0.18f, 0.74f, -0.80f, Palette.WHITE, rx = -8f))
             }
             b.capsule(g, 0.17f, 0.55f, 0f, 0.78f, -0.05f, bodyColor, rx = 90f, sx = 1.05f, gloss = true) // tangki
             b.box(g, 0.36f, 0.12f, 0.95f, 0f, 0.90f, -0.55f, Palette.BLACK, rx = -2f) // jok
@@ -155,12 +171,25 @@ object MotorAsset {
             b.tube(g, Vector3(0.14f, 0.34f, 0.16f), Vector3(0.20f, 0.30f, -0.45f), 0.038f, Palette.CHROME, gloss = true)
             b.cylinder(g, 0.065f, 0.52f, 0.21f, 0.33f, -0.68f, Palette.CHROME, rx = 93f, gloss = true)
             b.box(g, 0.30f, 0.30f, 0.42f, 0f, 0.68f, -0.82f, bodyColor, rx = -8f, gloss = true)
-            b.box(g, 0.22f, 0.10f, 0.06f, 0f, 0.74f, -1.02f, Palette.TAILLIGHT, emissive = true)
+            val tailBebek = b.box(g, 0.22f, 0.10f, 0.06f, 0f, 0.74f, -1.02f,
+                Palette.TAILLIGHT, emissive = true, unique = true)
+            tailBebek.lightKind = 2
+            detail(b.box(g, 0.14f, 0.04f, 0.03f, 0f, 0.58f, -1.04f, Palette.TAILLIGHT, emissive = true), 2)
             // pijakan kaki lipat
             for (side in listOf(-1f, 1f)) {
                 b.box(g, 0.20f, 0.04f, 0.12f, side * 0.26f, 0.34f, -0.05f, Palette.BLACK)
             }
         }
+
+        // box belakang (sebagian motor) + pelindung panas knalpot + jahitan jok
+        if (topBox) {
+            detail(b.box(g, 0.34f, 0.05f, 0.30f, 0f, 0.98f, -0.92f, Palette.STEEL_DARK))
+            b.box(g, 0.44f, 0.36f, 0.40f, 0f, 1.18f, -0.95f, Palette.BLACK, gloss = true)
+            detail(b.box(g, 0.46f, 0.07f, 0.42f, 0f, 1.30f, -0.95f, bodyColor, gloss = true))
+            detail(b.box(g, 0.30f, 0.06f, 0.03f, 0f, 1.12f, -1.16f, Palette.TAILLIGHT, emissive = true), 2)
+        }
+        detail(b.box(g, 0.03f, 0.10f, 0.42f, 0.315f, 0.38f, -0.72f, Palette.CHROME, gloss = true), 2)
+        detail(b.box(g, 0.30f, 0.02f, 0.04f, 0f, 0.955f, -0.30f, Palette.STEEL_DARK), 2)
 
         // plat nomor depan & belakang
         detail(b.box(g, 0.30f, 0.11f, 0.02f, 0f, 0.78f, 0.66f, Palette.WHITE, tex = "license_plate.png", rx = 12f, texFit = true))
@@ -170,6 +199,14 @@ object MotorAsset {
 
         rider?.let { addRider(b, g, it, seatZ = -0.28f, isPassenger = false) }
         passenger?.let { addRider(b, g, it, seatZ = -0.78f, isPassenger = true) }
+        // LOD v9: part sangat kecil jadi detail 1, kecuali lampu/roda.
+        for (part in g.parts) {
+            if (part.detailLevel == 0 && part.radius < 0.22f &&
+                part.lightKind == 0 && !part.spin
+            ) {
+                part.detailLevel = 1
+            }
+        }
         return g
     }
 

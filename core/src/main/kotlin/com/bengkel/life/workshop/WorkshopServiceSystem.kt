@@ -12,8 +12,12 @@ import com.bengkel.life.progress.ProgressionSystem
 import com.bengkel.life.progress.WorkshopUpgradeType
 import com.bengkel.life.quest.QuestObjectiveType
 import com.bengkel.life.quest.QuestSystem
+import com.bengkel.life.quest.QuestTalkPhase
+import com.bengkel.life.quest.QuestTalkResult
+import com.bengkel.life.save.LoadedPlayerState
 import com.bengkel.life.save.SaveLoadSystem
 import com.bengkel.life.story.StorySystem
+import com.bengkel.life.ui.GameSettings
 import kotlin.random.Random
 
 /** Biaya promosi medsos (rupiah kecil). */
@@ -41,8 +45,44 @@ class WorkshopServiceSystem(
     var completedJobsCount: Int = 0
         private set
 
-    private var nextOrderId: Int = 1
+    /** Id order pelanggan berikutnya; tersimpan di save (v9). */
+    var nextOrderId: Int = 1
+        private set
     private var spawnTimer: Float = 0f
+
+    /** Total cicilan utang yang pernah dibayar (progres absolut sq_2). */
+    var totalDebtPaid: Int = 0
+        private set
+
+    /**
+     * Posisi pemain terakhir yang diketahui; GameScreen memperbaruinya
+     * berkala (mis. tiap detik / saat pause) dan setiap save memakai ini.
+     */
+    var lastKnownPlayerPosition: LoadedPlayerState = LoadedPlayerState.SPAWN
+        private set
+
+    /** Perbarui posisi pemain terakhir (tervalidasi terhadap batas map). */
+    fun updateLastKnownPlayerPosition(x: Float, z: Float, yaw: Float) {
+        lastKnownPlayerPosition = LoadedPlayerState.sanitized(x, z, yaw)
+    }
+
+    /** Pulihkan posisi pemain dari save (dipanggil SaveLoadSystem). */
+    fun restorePlayerPosition(state: LoadedPlayerState) {
+        lastKnownPlayerPosition = LoadedPlayerState.sanitized(state.x, state.z, state.yaw)
+    }
+
+    /** Pulihkan antrean + order aktif + nextOrderId dari save. */
+    fun restoreOrders(
+        queuedOrders: List<CustomerOrder>,
+        restoredActiveOrder: CustomerOrder?,
+        restoredNextOrderId: Int
+    ) {
+        queue.clear()
+        queue.addAll(queuedOrders.take(maxQueueSize))
+        activeOrder = restoredActiveOrder
+        val maxId = (queue.map { it.id } + listOfNotNull(activeOrder?.id)).maxOrNull() ?: 0
+        nextOrderId = maxOf(restoredNextOrderId, maxId + 1, 1)
+    }
     private val maxQueueSize: Int = 5
 
     val queue = mutableListOf<CustomerOrder>()
@@ -77,6 +117,7 @@ class WorkshopServiceSystem(
         playerName = clean
         nameChosen = true
         lastStatusMessage = "Selamat datang, $clean! Paman Darma menunggumu di halaman bengkel."
+        saveCurrentProgress()
         return true
     }
 
@@ -120,7 +161,9 @@ class WorkshopServiceSystem(
     var introDone: Boolean = false
         private set
 
-    private var uncleChatCount: Int = 0
+    /** Berapa kali ngobrol santai dengan Paman; tersimpan di save (v9). */
+    var uncleChatCount: Int = 0
+        private set
 
     /** Maju satu baris dialog pembuka; true bila dialog baru saja selesai. */
     fun advanceIntro(): Boolean {
@@ -131,6 +174,7 @@ class WorkshopServiceSystem(
         }
         introDone = true
         lastStatusMessage = "Paman Darma: \"Nah, sekarang buka bengkelnya. Tekan tombol BUKA BENGKEL di kanan atas!\""
+        saveCurrentProgress()
         return true
     }
 
@@ -145,6 +189,7 @@ class WorkshopServiceSystem(
             2 -> "Paman Darma: \"Pelanggan senang bengkel yang jujur dan cepat. Jangan biarkan antrean menunggu terlalu lama.\""
             else -> "Paman Darma: \"Ayahmu dulu selalu menyapa warga yang lewat. Reputasi itu modal utama bengkel kecil seperti kita.\""
         }
+        saveCurrentProgress()
         return lastStatusMessage
     }
 
@@ -165,9 +210,18 @@ class WorkshopServiceSystem(
         if (economy.unpaidBills > 0) {
             lines += "[!] Tunggakan ${fmtRp(economy.unpaidBills)}"
         } else {
-            val active = quests.getActiveQuests().firstOrNull()
-            if (active != null) {
-                lines += "[ ] ${active.definition.title.substringBefore(" &").take(18)} (${active.currentValue}/${active.definition.targetValue})"
+            // Quest paling mendesak: siap diserahkan > belum intro > berjalan.
+            val active = quests.getActiveQuests().minByOrNull { state ->
+                when {
+                    state.readyToTurnIn -> 0
+                    !state.introTalkDone -> 1
+                    else -> 2
+                }
+            }
+            lines += when {
+                active == null -> "[x] Semua quest selesai"
+                active.readyToTurnIn -> "[!] ${quests.objectiveHint(active, short = true)}"
+                else -> "[ ] ${quests.objectiveHint(active, short = true)}"
             }
         }
         return lines
@@ -223,13 +277,76 @@ class WorkshopServiceSystem(
     )
 
     init {
+        applyDayLengthSetting()
         // Awal game: TIDAK ada pelanggan & bengkel tutup. Pemain membuka
         // bengkel sendiri lewat tombol BUKA BENGKEL.
         if (saveLoad.hasSavedGame()) {
-            saveLoad.loadGame(this, story, quests)
-            syncAbsoluteQuests()
-            lastStatusMessage = "Data simpanan dimuat (${dayCycle.getFormattedClock()} | ${story.currentChapter.title})."
+            val loaded = saveLoad.loadGame(this, story, quests)
+            if (loaded) {
+                // Save lama (sebelum v9): capaian lama dianggap intro quest
+                // sudah terjadi; reward tetap menunggu outro ke NPC.
+                syncAbsoluteQuests(
+                    legacySaveSync = saveLoad.lastLoadedSaveVersion < SaveLoadSystem.CURRENT_SAVE_VERSION
+                )
+                lastStatusMessage = "Data simpanan dimuat (${dayCycle.getFormattedClock()} | ${story.currentChapter.title})."
+            }
         }
+    }
+
+    /** Terapkan preset panjang hari dari GameSettings ke siklus hari. */
+    fun applyDayLengthSetting() {
+        dayCycle.realSecondsPerGameHour = GameSettings.secondsPerGameHour
+    }
+
+    /**
+     * Bicara ke NPC quest ("wijaya"/"ratna"/"bara"/"dito"/"paman").
+     * Intro membuka objektif; outro menyelesaikan quest + memberi reward
+     * sekali + membuka quest berikutnya. Null bila NPC tidak punya quest.
+     * Autosave setelah intro/outro.
+     */
+    fun talkQuestNpc(npcId: String): QuestTalkResult? {
+        val result = quests.talkToNpc(
+            npcId,
+            onCompleted = { completed ->
+                grantQuestReward(
+                    completed.definition.title,
+                    completed.definition.reward.money,
+                    completed.definition.reward.xp,
+                    completed.definition.reward.reputation
+                )
+            },
+            playerName = playerName
+        ) ?: return null
+        if (result.phase == QuestTalkPhase.INTRO) {
+            // Capaian lama yang tidak bisa diulang (kompresor sudah terbeli,
+            // mekanik sudah direkrut, pilihan cerita sudah dibuat, cicilan
+            // sudah dibayar, total servis) baru dihitung SETELAH intro,
+            // supaya quest tidak macet; penyerahan tetap lewat outro.
+            syncAbsoluteQuests()
+            val state = quests.getAllQuests().firstOrNull { it.definition.id == result.questId }
+            if (state != null) {
+                lastStatusMessage = if (state.readyToTurnIn) {
+                    "Quest \"${result.title}\" sudah tercapai. Kembali ke ${result.npcName} untuk menyelesaikannya."
+                } else {
+                    "Quest baru: ${result.title}. ${quests.objectiveHint(state)}"
+                }
+            }
+        } else if (result.phase == QuestTalkPhase.INFO) {
+            lastStatusMessage = "${result.npcName}: ${result.lines.firstOrNull().orEmpty()}"
+        }
+        // OUTRO: lastStatusMessage sudah diisi grantQuestReward.
+        if (result.phase != QuestTalkPhase.INFO) saveCurrentProgress()
+        return result
+    }
+
+    private fun readyQuestIds(): Set<String> =
+        quests.getActiveQuests().filter { it.readyToTurnIn }.map { it.definition.id }.toSet()
+
+    /** Tambahkan pengingat kembali ke NPC bila ada quest yang BARU siap diserahkan. */
+    private fun appendNewlyReadyHint(before: Set<String>) {
+        val newly = quests.getActiveQuests()
+            .firstOrNull { it.readyToTurnIn && it.definition.id !in before } ?: return
+        lastStatusMessage += " Quest \"${newly.definition.title}\" tercapai — kembali ke ${newly.definition.npcName} di ${newly.definition.npcLocationLabel}."
     }
 
     fun update(delta: Float) {
@@ -242,6 +359,7 @@ class WorkshopServiceSystem(
                 totalDailySalaries = employees.getTotalDailySalaries()
             )
             lastStatusMessage = endOfDayMessage(completedDay, newDay, report)
+            saveCurrentProgress()
         }
 
         val iterator = queue.iterator()
@@ -280,6 +398,7 @@ class WorkshopServiceSystem(
                 current.progressSeconds = current.effectiveDurationSec
                 current.status = ServiceTaskStatus.READY_FOR_PICKUP
                 lastStatusMessage = "${current.vehicleModel} (${current.customerName}) selesai diservis! Serahkan & terima pembayaran."
+                saveCurrentProgress()
             }
         }
     }
@@ -301,6 +420,7 @@ class WorkshopServiceSystem(
         )
         queue.add(order)
         lastStatusMessage = "Pelanggan baru: ${order.customerName} (${order.vehicleModel} - ${order.requestedService.displayName}, ${order.severity.label})."
+        saveCurrentProgress()
         return order
     }
 
@@ -325,6 +445,7 @@ class WorkshopServiceSystem(
         nextOrder.progressSeconds = 0f
         activeOrder = nextOrder
         lastStatusMessage = "Mulai ${nextOrder.requestedService.displayName} [${nextOrder.severity.label}] pada ${nextOrder.vehicleModel} milik ${nextOrder.customerName}."
+        saveCurrentProgress()
         return true
     }
 
@@ -342,6 +463,7 @@ class WorkshopServiceSystem(
         if (current.progressSeconds >= current.effectiveDurationSec) {
             current.status = ServiceTaskStatus.READY_FOR_PICKUP
             lastStatusMessage = "Servis ${current.vehicleModel} selesai! Tekan interaksi lagi untuk menyelesaikan pembayaran."
+            saveCurrentProgress()
         } else {
             val pct = (current.progressRatio * 100f).toInt()
             lastStatusMessage = "Mengerjakan ${current.requestedService.displayName} [${current.severity.label}]... ($pct%)"
@@ -372,7 +494,10 @@ class WorkshopServiceSystem(
             "Pembayaran diterima: +${fmtRp(payout)} dari ${current.customerName} (+$repGain Rep)."
         }
 
+        val readyBefore = readyQuestIds()
         syncAbsoluteQuests()
+        appendNewlyReadyHint(readyBefore)
+        saveCurrentProgress()
         return true
     }
 
@@ -384,6 +509,7 @@ class WorkshopServiceSystem(
         }
         partsStock += batchSize
         lastStatusMessage = "Restok +$batchSize suku cadang (-${fmtRp(cost)})."
+        saveCurrentProgress()
         return true
     }
 
@@ -404,11 +530,13 @@ class WorkshopServiceSystem(
         lastStatusMessage = "Berhasil membeli ${upgrade.displayName}! Kecepatan servis meningkat."
 
         if (upgrade == WorkshopUpgradeType.KOMPRESOR_PRO) {
-            quests.recordProgress(QuestObjectiveType.BUY_COMPRESSOR_UPGRADE, 1) { completed ->
-                grantQuestReward(completed.definition.title, completed.definition.reward.money, completed.definition.reward.xp, completed.definition.reward.reputation)
-            }
+            // Tanpa reward langsung: quest siap diserahkan ke Bu Ratna.
+            val readyBefore = readyQuestIds()
+            quests.recordProgress(QuestObjectiveType.BUY_COMPRESSOR_UPGRADE, 1)
             syncAbsoluteQuests()
+            appendNewlyReadyHint(readyBefore)
         }
+        saveCurrentProgress()
         return true
     }
 
@@ -425,6 +553,7 @@ class WorkshopServiceSystem(
         }
         progression.upgradeWorkshopBuilding()
         lastStatusMessage = "Bengkel naik ke Level ${progression.workshopLevel}! Kapasitas karyawan & tarif servis meningkat."
+        saveCurrentProgress()
         return true
     }
 
@@ -447,7 +576,10 @@ class WorkshopServiceSystem(
         val hired: MechanicEmployee? = employees.hireEmployee(employeeId, maxEmployees)
         if (hired != null) {
             lastStatusMessage = "Berhasil merekrut ${hired.name} (${hired.specialty.displayName})!"
+            val readyBefore = readyQuestIds()
             syncAbsoluteQuests()
+            appendNewlyReadyHint(readyBefore)
+            saveCurrentProgress()
             return true
         }
         return false
@@ -467,6 +599,7 @@ class WorkshopServiceSystem(
         val trained = employees.trainEmployee(employeeId)
         if (trained != null) {
             lastStatusMessage = "${trained.name} naik ke Skill Lv.${trained.skillLevel}!"
+            saveCurrentProgress()
             return true
         }
         return false
@@ -477,16 +610,48 @@ class WorkshopServiceSystem(
             lastStatusMessage = "Cerita utama sudah selesai."
             return lastStatusMessage
         }
+        val choicesBefore = story.choicesMade
         val reply = story.applyChoice(choiceId) { _, repDelta, cashDelta ->
             if (repDelta != 0) progression.adjustReputation(repDelta)
             if (cashDelta > 0) economy.recordServiceIncome(cashDelta)
             else if (cashDelta < 0) economy.spendCash(-cashDelta)
         }
         lastStatusMessage = reply.replace("Raka", playerName)
-        // Progres quest cerita dihitung absolut dari total pilihan,
-        // jadi pilihan yang dibuat sebelum quest terbuka tetap terhitung.
-        syncAbsoluteQuests()
+        if (story.choicesMade > choicesBefore) {
+            // Progres quest cerita dihitung absolut dari total pilihan;
+            // quest mq_3 baru menghitungnya setelah intro ke Bara dan
+            // reward-nya menunggu outro (tidak auto-complete).
+            val readyBefore = readyQuestIds()
+            syncAbsoluteQuests()
+            appendNewlyReadyHint(readyBefore)
+            saveCurrentProgress()
+        }
         return reply
+    }
+
+    /**
+     * Pilihan cerita hanya lewat NPC pemilik node saat ini (v9):
+     * ch1 wijaya, ch2 ratna, ch3 bara, ch4 paman (catatan meja kerja).
+     * Ditolak (tanpa mengubah cerita) bila [npcId] tidak cocok.
+     */
+    fun chooseStoryDialogueFromNpc(npcId: String, choiceId: String): String {
+        val expected = story.currentNodeNpcId()
+        if (expected == null) {
+            lastStatusMessage = "Cerita utama sudah selesai."
+            return lastStatusMessage
+        }
+        if (npcId != expected) {
+            val npcLabel = when (expected) {
+                "wijaya" -> "Pak Wijaya"
+                "ratna" -> "Bu Ratna"
+                "bara" -> "Bara"
+                "paman" -> "Paman Darma (catatan di meja kerja)"
+                else -> expected
+            }
+            lastStatusMessage = "Pilihan cerita ini hanya bisa dibahas dengan $npcLabel."
+            return lastStatusMessage
+        }
+        return chooseStoryDialogue(choiceId)
     }
 
     /**
@@ -495,8 +660,19 @@ class WorkshopServiceSystem(
      * Autosave internal (masuk game, menu utama, background, dll)
      * tidak boleh memunculkan pesan itu.
      */
-    fun saveCurrentProgress(notify: Boolean = false): Boolean {
-        val ok = saveLoad.saveGame(this, story, quests)
+    fun saveCurrentProgress(
+        notify: Boolean = false,
+        playerX: Float? = null,
+        playerZ: Float? = null,
+        playerYaw: Float? = null
+    ): Boolean {
+        if (playerX != null && playerZ != null) {
+            updateLastKnownPlayerPosition(
+                playerX, playerZ, playerYaw ?: lastKnownPlayerPosition.yaw
+            )
+        }
+        val pos = lastKnownPlayerPosition
+        val ok = saveLoad.saveGame(this, story, quests, pos.x, pos.z, pos.yaw)
         if (notify) {
             lastStatusMessage = if (ok) "Progress game berhasil disimpan!" else "Gagal menyimpan progress."
         }
@@ -523,20 +699,31 @@ class WorkshopServiceSystem(
 
     /**
      * Sinkronkan quest yang progresnya absolut (total servis, karyawan,
-     * pilihan cerita). Dipanggil setelah aksi terkait supaya quest yang
-     * baru terbuka langsung terhitung dari capaian sebelumnya — pemain
-     * tidak terkunci hanya karena menyelesaikan syaratnya terlalu awal.
+     * pilihan cerita, kompresor, total cicilan). Hanya quest yang intro
+     * NPC-nya sudah selesai yang dihitung (kecuali [legacySaveSync] untuk
+     * save lama); target tercapai = siap diserahkan ke NPC, bukan reward
+     * langsung. Dipanggil setelah aksi terkait dan setelah intro quest.
      */
-    private fun syncAbsoluteQuests() {
-        quests.syncAbsoluteProgress(QuestObjectiveType.COMPLETE_SERVICES, completedJobsCount) { completed ->
-            grantQuestReward(completed.definition.title, completed.definition.reward.money, completed.definition.reward.xp, completed.definition.reward.reputation)
-        }
-        quests.syncAbsoluteProgress(QuestObjectiveType.HIRE_MECHANIC, employees.getHiredEmployees().size) { completed ->
-            grantQuestReward(completed.definition.title, completed.definition.reward.money, completed.definition.reward.xp, completed.definition.reward.reputation)
-        }
-        quests.syncAbsoluteProgress(QuestObjectiveType.TALK_STORY_CHOICE, story.choicesMade) { completed ->
-            grantQuestReward(completed.definition.title, completed.definition.reward.money, completed.definition.reward.xp, completed.definition.reward.reputation)
-        }
+    private fun syncAbsoluteQuests(legacySaveSync: Boolean = false) {
+        // Tidak ada reward langsung dari sinkronisasi: target tercapai
+        // hanya membuat quest siap diserahkan ke NPC-nya (outro).
+        quests.syncAbsoluteProgress(
+            QuestObjectiveType.COMPLETE_SERVICES, completedJobsCount, legacySaveSync
+        )
+        quests.syncAbsoluteProgress(
+            QuestObjectiveType.HIRE_MECHANIC, employees.getHiredEmployees().size, legacySaveSync
+        )
+        quests.syncAbsoluteProgress(
+            QuestObjectiveType.TALK_STORY_CHOICE, story.choicesMade, legacySaveSync
+        )
+        quests.syncAbsoluteProgress(
+            QuestObjectiveType.BUY_COMPRESSOR_UPGRADE,
+            if (progression.hasUpgrade(WorkshopUpgradeType.KOMPRESOR_PRO)) 1 else 0,
+            legacySaveSync
+        )
+        quests.syncAbsoluteProgress(
+            QuestObjectiveType.PAY_DEBT_AMOUNT, totalDebtPaid, legacySaveSync
+        )
     }
 
     /** Reset total untuk Game Baru (termasuk story, quest, antrian). */
@@ -563,8 +750,12 @@ class WorkshopServiceSystem(
         playerName = "Raka"
         nameChosen = false
         uncleChatCount = 0
+        totalDebtPaid = 0
+        lastKnownPlayerPosition = LoadedPlayerState.SPAWN
+        applyDayLengthSetting()
         lastStatusMessage = "Paman Darma menunggumu di halaman bengkel. Bengkel masih TUTUP."
-        saveLoad.saveGame(this, story, quests)
+        val spawn = LoadedPlayerState.SPAWN
+        saveLoad.saveGame(this, story, quests, spawn.x, spawn.z, spawn.yaw)
     }
 
     private fun grantQuestReward(title: String, money: Int, xp: Int, rep: Int) {
@@ -589,6 +780,7 @@ class WorkshopServiceSystem(
         } else {
             lastStatusMessage = "Bengkel DITUTUP. Tidak ada pelanggan baru; yang sedang servis tetap bisa diselesaikan."
         }
+        saveCurrentProgress()
     }
 
     // ------------------------------------------------------------------
@@ -610,6 +802,7 @@ class WorkshopServiceSystem(
         }
         inventory.add(item)
         lastStatusMessage = "Membeli ${item.displayName} (-${fmtRp(price)}). Tas: ${inventory.usedSlots}/${inventory.capacity} slot."
+        saveCurrentProgress()
         return true
     }
 
@@ -626,6 +819,7 @@ class WorkshopServiceSystem(
         }
         inventory.upgrade()
         lastStatusMessage = "Tas di-upgrade! Sekarang ${inventory.capacity} slot (-${fmtRp(cost)})."
+        saveCurrentProgress()
         return true
     }
 
@@ -638,6 +832,7 @@ class WorkshopServiceSystem(
         inventory.takeAt(index)
         partsStock += item.partsValue
         lastStatusMessage = "${item.displayName} dipakai di bengkel: stok suku cadang +${item.partsValue} (total $partsStock)."
+        saveCurrentProgress()
         return true
     }
 
@@ -650,6 +845,7 @@ class WorkshopServiceSystem(
         inventory.takeAt(index)
         economy.recordServiceIncome(item.sellPrice)
         lastStatusMessage = "${item.displayName} dijual (+${fmtRp(item.sellPrice)})."
+        saveCurrentProgress()
         return true
     }
 
@@ -719,6 +915,7 @@ class WorkshopServiceSystem(
         promoBoostUntilDay = dayCycle.currentDay + 1
         progression.adjustReputation(2)
         lastStatusMessage = "Promosi medsos tayang (-${fmtRp(cost)}, +2 Rep)! Pelanggan datang lebih cepat sampai besok."
+        saveCurrentProgress()
         return true
     }
 
@@ -733,6 +930,7 @@ class WorkshopServiceSystem(
         }
         partsStock += qty
         lastStatusMessage = "Supplier mengantar $qty suku cadang ke bengkel (-${fmtRp(cost)}). Stok sekarang $partsStock."
+        saveCurrentProgress()
         return true
     }
 
@@ -762,7 +960,8 @@ class WorkshopServiceSystem(
     fun restoreExtras(
         open: Boolean, inventoryData: String?, lastPromo: Int, promoUntil: Int,
         introDoneSaved: Boolean = true, introIndexSaved: Int = 0,
-        playerNameSaved: String = "Raka", nameChosenSaved: Boolean = true
+        playerNameSaved: String = "Raka", nameChosenSaved: Boolean = true,
+        uncleChatCountSaved: Int = 0, totalDebtPaidSaved: Int? = null
     ) {
         isWorkshopOpen = open
         inventory.restore(inventoryData)
@@ -775,11 +974,19 @@ class WorkshopServiceSystem(
             .trim().replace(Regex("\\s+"), " ").take(16).trim()
             .ifBlank { "Raka" }
         nameChosen = nameChosenSaved
+        uncleChatCount = uncleChatCountSaved.coerceAtLeast(0)
+        // Save lama tanpa total_debt_paid: estimasi dari utang awal
+        // Rp15.000 dikurangi sisa utang (bunga bisa membuat estimasi
+        // sedikit lebih kecil dari cicilan sebenarnya, tidak pernah
+        // mengarang progres berlebih secara berarti).
+        totalDebtPaid = (totalDebtPaidSaved ?: (15_000 - economy.debt).coerceAtLeast(0))
+            .coerceAtLeast(0)
     }
 
     fun depositSavings(amount: Int = 500): Boolean {
         return if (economy.depositToSavings(amount)) {
             lastStatusMessage = "Setor tabungan +${fmtRp(amount)} (Saldo Tabungan: ${fmtRp(economy.savings)})."
+            saveCurrentProgress()
             true
         } else {
             lastStatusMessage = "Kas tidak cukup untuk setor tabungan ${fmtRp(amount)}."
@@ -790,6 +997,7 @@ class WorkshopServiceSystem(
     fun withdrawSavings(amount: Int = 500): Boolean {
         return if (economy.withdrawFromSavings(amount)) {
             lastStatusMessage = "Tarik tabungan ${fmtRp(amount)} ke kas."
+            saveCurrentProgress()
             true
         } else {
             lastStatusMessage = "Saldo tabungan tidak mencukupi."
@@ -800,10 +1008,13 @@ class WorkshopServiceSystem(
     fun payDebtInstallment(amount: Int = 1_000): Boolean {
         val paid = economy.payDebt(amount)
         return if (paid > 0) {
+            totalDebtPaid += paid
             lastStatusMessage = "Cicilan utang dibayar ${fmtRp(paid)} (Sisa utang: ${fmtRp(economy.debt)})."
-            quests.recordProgress(QuestObjectiveType.PAY_DEBT_AMOUNT, paid) { completed ->
-                grantQuestReward(completed.definition.title, completed.definition.reward.money, completed.definition.reward.xp, completed.definition.reward.reputation)
-            }
+            // Tanpa reward langsung: quest siap diserahkan ke Pak Wijaya.
+            val readyBefore = readyQuestIds()
+            quests.recordProgress(QuestObjectiveType.PAY_DEBT_AMOUNT, paid)
+            appendNewlyReadyHint(readyBefore)
+            saveCurrentProgress()
             true
         } else {
             lastStatusMessage = if (economy.debt <= 0) "Seluruh utang warisan sudah lunas!" else "Kas tidak cukup untuk membayar utang."
@@ -815,6 +1026,7 @@ class WorkshopServiceSystem(
         val paid = economy.payUnpaidBills()
         return if (paid > 0) {
             lastStatusMessage = "Tunggakan listrik/sewa dibayar ${fmtRp(paid)} (Sisa tunggakan: ${fmtRp(economy.unpaidBills)})."
+            saveCurrentProgress()
             true
         } else {
             lastStatusMessage = "Tidak ada tunggakan atau kas belum mencukupi."
@@ -836,6 +1048,7 @@ class WorkshopServiceSystem(
             )
             lastStatusMessage = "Istirahat selesai. " + endOfDayMessage(completedDay, newDay, report)
         }
+        saveCurrentProgress()
     }
 
     fun totalActiveOrders(): Int = queue.size + if (activeOrder != null) 1 else 0

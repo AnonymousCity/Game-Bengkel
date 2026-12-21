@@ -2,6 +2,7 @@ package com.bengkel.life.ui
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Preferences
+import com.bengkel.life.economy.DayLengthPreset
 
 /**
  * Pengaturan pemain yang tersimpan antar sesi: sensitivitas kamera,
@@ -31,6 +32,8 @@ object GameSettings {
     private var memResolutionScale = 0.75f
     private var memShowFps = true
     private var memFpsLimit = 60
+    // 0 Cepat, 1 Normal (default v9, lebih lambat dari v8), 2 Lambat, 3 Sangat Lambat
+    private var memDayLengthPreset = 1
 
     private fun prefs(): Preferences? =
         try { if (Gdx.app != null) Gdx.app.getPreferences("bengkel_settings") else null }
@@ -207,6 +210,35 @@ object GameSettings {
         v < 45 -> 30
         else -> 60
     }
+
+    // ------------------------------------------------------------------
+    // Panjang hari v9 (siklus siang-malam lebih lambat dari v8)
+    // ------------------------------------------------------------------
+
+    /**
+     * Preset panjang hari: 0 Cepat (10 dtk/jam), 1 Normal (20 dtk/jam,
+     * default), 2 Lambat (35 dtk/jam), 3 Sangat Lambat (55 dtk/jam).
+     * Setelah mengubahnya, panggil WorkshopServiceSystem.applyDayLengthSetting().
+     */
+    var dayLengthPreset: Int
+        get() = (prefs()?.getInteger("day_length_preset", memDayLengthPreset)
+            ?: memDayLengthPreset).coerceIn(0, 3)
+        set(v) {
+            memDayLengthPreset = v.coerceIn(0, 3)
+            prefs()?.apply { putInteger("day_length_preset", memDayLengthPreset); flush() }
+        }
+
+    /** Preset panjang hari aktif sebagai enum. */
+    val dayLengthPresetEnum: DayLengthPreset
+        get() = DayLengthPreset.fromIndex(dayLengthPreset)
+
+    /** Detik nyata per 1 jam game menurut preset aktif (10/20/35/55). */
+    val secondsPerGameHour: Float
+        get() = dayLengthPresetEnum.secondsPerGameHour
+
+    /** Label preset aktif, mis. "Normal (20 dtk/jam, 8 menit/hari)". */
+    val dayLengthLabel: String
+        get() = dayLengthPresetEnum.fullLabel
 
     val qualityName: String
         get() = when (quality) { 0 -> "Rendah"; 2 -> "Tinggi"; else -> "Sedang" }

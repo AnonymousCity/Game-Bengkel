@@ -20,6 +20,7 @@ import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Container
+import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
@@ -73,6 +74,19 @@ class MainMenuScreen(
 
     // ---- Tema modern v8 (sama dengan GameScreen, drawable di-cache) ----
     private val themeTextures = mutableListOf<Texture>()
+    // Logo aplikasi v9 (assets/logo), dimuat sekali untuk header menu.
+    private val logoDrawable: TextureRegionDrawable? by lazy {
+        try {
+            val file = Gdx.files.internal("logo/bengkel_life_logo_small.png")
+            if (file.exists()) {
+                val tex = Texture(file).apply {
+                    setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+                }
+                themeTextures.add(tex)
+                TextureRegionDrawable(TextureRegion(tex))
+            } else null
+        } catch (t: Throwable) { null }
+    }
     private val drawableCache = mutableMapOf<String, NinePatchDrawable>()
 
     private fun colorKey(c: Color): String =
@@ -402,11 +416,16 @@ class MainMenuScreen(
             background = headerDrawable
             pad(6f, 10f, 6f, 12f)
         }
-        val chip = Table().apply {
-            background = chipOrange
-            add(Label("BG", chipLabelStyle).apply { setAlignment(Align.center) })
+        val logo = logoDrawable?.let { Image(it) }
+        if (logo != null) {
+            header.add(logo).size(52f, 52f).padRight(12f)
+        } else {
+            val chip = Table().apply {
+                background = chipOrange
+                add(Label("BG", chipLabelStyle).apply { setAlignment(Align.center) })
+            }
+            header.add(chip).size(48f, 40f).padRight(12f)
         }
-        header.add(chip).size(48f, 40f).padRight(12f)
         header.add(Label("BENGKEL", titleStyle)).left().expandX()
         panel.add(header).width(332f).left().padBottom(4f).row()
         panel.add(Label("LIFE SIMULATOR", accentStyle)).left().padBottom(6f).row()
@@ -519,6 +538,23 @@ class MainMenuScreen(
                         GameSettings.resolutionScale = pct / 100f; refresh()
                     }
                 })
+            )
+            settingBlock(
+                "Durasi hari", GameSettings.dayLengthPresetEnum.label,
+                seg(listOf(
+                    Triple("CEPAT", GameSettings.dayLengthPreset == 0) {
+                        GameSettings.dayLengthPreset = 0; rebuildUi()
+                    },
+                    Triple("NORMAL", GameSettings.dayLengthPreset == 1) {
+                        GameSettings.dayLengthPreset = 1; rebuildUi()
+                    },
+                    Triple("LAMBAT", GameSettings.dayLengthPreset == 2) {
+                        GameSettings.dayLengthPreset = 2; rebuildUi()
+                    },
+                    Triple("SGT LMBT", GameSettings.dayLengthPreset == 3) {
+                        GameSettings.dayLengthPreset = 3; rebuildUi()
+                    }
+                ))
             )
             val sensPct = ((lookSensitivity / 0.50f) * 100f).toInt()
             val sensRow = Table()

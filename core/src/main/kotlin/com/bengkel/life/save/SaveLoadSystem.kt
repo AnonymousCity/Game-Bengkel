@@ -2,83 +2,174 @@ package com.bengkel.life.save
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Preferences
+import com.badlogic.gdx.graphics.Color
 import com.bengkel.life.progress.WorkshopUpgradeType
 import com.bengkel.life.quest.QuestSystem
 import com.bengkel.life.story.StorySystem
+import com.bengkel.life.workshop.CustomerOrder
+import com.bengkel.life.workshop.DamageSeverity
+import com.bengkel.life.workshop.ServiceTaskStatus
+import com.bengkel.life.workshop.ServiceType
+import com.bengkel.life.workshop.VehicleType
 import com.bengkel.life.workshop.WorkshopServiceSystem
+import com.bengkel.life.world.MapBounds
 
+/**
+ * Posisi pemain tersimpan (x, z, yaw derajat). [sanitized] memvalidasi
+ * terhadap [MapBounds]: NaN/infinite atau jauh di luar map -> [SPAWN],
+ * sedikit di luar batas -> di-clamp ke dalam map.
+ */
+data class LoadedPlayerState(
+    val x: Float,
+    val z: Float,
+    val yaw: Float
+) {
+    companion object {
+        /** Spawn awal di halaman bengkel (sama dengan FirstPersonController). */
+        val SPAWN = LoadedPlayerState(0f, 6.5f, -90f)
+
+        fun sanitized(x: Float, z: Float, yaw: Float): LoadedPlayerState {
+            if (x.isNaN() || x.isInfinite() || z.isNaN() || z.isInfinite()) return SPAWN
+            val margin = 5f
+            if (x < MapBounds.MIN_X - margin || x > MapBounds.MAX_X + margin ||
+                z < MapBounds.MIN_Z - margin || z > MapBounds.MAX_Z + margin
+            ) return SPAWN
+            val safeYaw = if (yaw.isNaN() || yaw.isInfinite()) SPAWN.yaw
+                          else ((yaw + 180f) % 360f + 360f) % 360f - 180f
+            return LoadedPlayerState(
+                x = x.coerceIn(MapBounds.MIN_X + 0.5f, MapBounds.MAX_X - 0.5f),
+                z = z.coerceIn(MapBounds.MIN_Z + 0.5f, MapBounds.MAX_Z - 0.5f),
+                yaw = safeYaw
+            )
+        }
+    }
+}
+
+/**
+ * Simpan/muat permainan (v9).
+ *
+ * - save_version=9; save lama tanpa versi tetap dimuat (migrasi rupiah
+ *   kecil + tahap quest NPC ditangani QuestSystem.importStatuses).
+ * - Posisi pemain, antrean pelanggan + order aktif, nextOrderId, dan
+ *   uncle_chat_count ikut tersimpan.
+ * - Tahan korup: setiap field dibaca defensif (try/catch + clamp);
+ *   field korup diabaikan/diganti default, sisanya tetap dimuat.
+ *   loadGame hanya false bila tidak ada save sama sekali.
+ * - Sebelum overwrite, snapshot inti save sebelumnya ditulis ke
+ *   "backup_snapshot"; bila field utama korup parah (day tidak valid),
+ *   load memakai snapshot itu untuk field inti.
+ */
 class SaveLoadSystem(
     private val prefsName: String = "bengkel_life_simulator_save_v1"
 ) {
+    companion object {
+        const val CURRENT_SAVE_VERSION = 9
+    }
+
+    /** Posisi pemain dari load terakhir (SPAWN untuk save lama tanpa posisi). */
+    var lastLoadedPlayerPosition: LoadedPlayerState = LoadedPlayerState.SPAWN
+        private set
+
+    /** save_version dari load terakhir; 0 untuk save lama sebelum v9. */
+    var lastLoadedSaveVersion: Int = 0
+        private set
+
     private fun prefs(): Preferences =
         // Di luar aplikasi LibGDX (mis. tes logika) pakai penyimpanan memori
         if (Gdx.app != null) Gdx.app.getPreferences(prefsName) else MemoryPreferences
 
-    fun hasSavedGame(): Boolean = prefs().getBoolean("has_save", false)
+    fun hasSavedGame(): Boolean =
+        try { prefs().getBoolean("has_save", false) } catch (t: Throwable) { false }
 
     fun saveGame(
         serviceSystem: WorkshopServiceSystem,
         storySystem: StorySystem,
-        questSystem: QuestSystem
+        questSystem: QuestSystem,
+        playerX: Float = LoadedPlayerState.SPAWN.x,
+        playerZ: Float = LoadedPlayerState.SPAWN.z,
+        playerYaw: Float = LoadedPlayerState.SPAWN.yaw
     ): Boolean {
-        val p = prefs()
-        p.putBoolean("has_save", true)
+        return try {
+            val p = prefs()
+            writeBackupSnapshot(p)
+            p.putBoolean("has_save", true)
+            p.putInteger("save_version", CURRENT_SAVE_VERSION)
 
-        // Waktu & Ekonomi
-        p.putInteger("day", serviceSystem.dayCycle.currentDay)
-        p.putFloat("hour", serviceSystem.dayCycle.hourOfDay)
-        p.putInteger("cash", serviceSystem.economy.cash)
-        p.putInteger("savings", serviceSystem.economy.savings)
-        p.putInteger("debt", serviceSystem.economy.debt)
-        p.putInteger("unpaid_bills", serviceSystem.economy.unpaidBills)
-        p.putInteger("parts_stock", serviceSystem.partsStock)
-        p.putInteger("completed_jobs", serviceSystem.completedJobsCount)
+            // Waktu & Ekonomi
+            p.putInteger("day", serviceSystem.dayCycle.currentDay)
+            p.putFloat("hour", serviceSystem.dayCycle.hourOfDay)
+            p.putInteger("saved_at_day", serviceSystem.dayCycle.currentDay)
+            p.putFloat("saved_at_hour", serviceSystem.dayCycle.hourOfDay)
+            p.putInteger("cash", serviceSystem.economy.cash)
+            p.putInteger("savings", serviceSystem.economy.savings)
+            p.putInteger("debt", serviceSystem.economy.debt)
+            p.putInteger("unpaid_bills", serviceSystem.economy.unpaidBills)
+            p.putInteger("parts_stock", serviceSystem.partsStock)
+            p.putInteger("completed_jobs", serviceSystem.completedJobsCount)
+            p.putInteger("total_debt_paid", serviceSystem.totalDebtPaid)
 
-        // Progres & Upgrade
-        p.putInteger("mechanic_level", serviceSystem.progression.mechanicLevel)
-        p.putInteger("mechanic_xp", serviceSystem.progression.mechanicXp)
-        p.putInteger("workshop_level", serviceSystem.progression.workshopLevel)
-        p.putInteger("reputation", serviceSystem.progression.reputation)
-        val upgradesCsv = serviceSystem.progression.getOwnedUpgrades().joinToString(",") { it.name }
-        p.putString("upgrades_csv", upgradesCsv)
+            // Posisi pemain (tervalidasi terhadap batas map)
+            val pos = LoadedPlayerState.sanitized(playerX, playerZ, playerYaw)
+            p.putFloat("player_x", pos.x)
+            p.putFloat("player_z", pos.z)
+            p.putFloat("player_yaw", pos.yaw)
 
-        // Karyawan
-        val hiredCsv = serviceSystem.employees.getHiredEmployees().joinToString(";") {
-            "${it.id}:${it.skillLevel}:${it.assignedToServiceBay}"
+            // Antrean pelanggan + order aktif + id berikutnya
+            p.putString("queue_orders_csv",
+                serviceSystem.queue.joinToString(";") { encodeOrder(it) })
+            p.putString("active_order_csv",
+                serviceSystem.activeOrder?.let { encodeOrder(it) } ?: "")
+            p.putInteger("next_order_id", serviceSystem.nextOrderId)
+
+            // Progres & Upgrade
+            p.putInteger("mechanic_level", serviceSystem.progression.mechanicLevel)
+            p.putInteger("mechanic_xp", serviceSystem.progression.mechanicXp)
+            p.putInteger("workshop_level", serviceSystem.progression.workshopLevel)
+            p.putInteger("reputation", serviceSystem.progression.reputation)
+            val upgradesCsv = serviceSystem.progression.getOwnedUpgrades().joinToString(",") { it.name }
+            p.putString("upgrades_csv", upgradesCsv)
+
+            // Karyawan
+            val hiredCsv = serviceSystem.employees.getHiredEmployees().joinToString(";") {
+                "${it.id}:${it.skillLevel}:${it.assignedToServiceBay}"
+            }
+            p.putString("hired_employees_csv", hiredCsv)
+
+            // Story & Hubungan NPC
+            p.putString("story_chapter", storySystem.currentChapter.name)
+            p.putString("story_node_id", storySystem.activeNodeId)
+            p.putString("story_ending", storySystem.endingTitle ?: "")
+            p.putInteger("story_choices_made", storySystem.choicesMade)
+            val relationsCsv = storySystem.getAllRelationsSnapshot().entries.joinToString(",") {
+                "${it.key}=${it.value}"
+            }
+            p.putString("npc_relations_csv", relationsCsv)
+
+            // Buka/tutup bengkel, tas, promosi medsos
+            p.putString("player_name", serviceSystem.playerName)
+            p.putBoolean("name_chosen", serviceSystem.nameChosen)
+            p.putBoolean("workshop_open", serviceSystem.isWorkshopOpen)
+            p.putBoolean("intro_done", serviceSystem.introDone)
+            p.putInteger("intro_index", serviceSystem.introIndex)
+            p.putInteger("uncle_chat_count", serviceSystem.uncleChatCount)
+            p.putInteger("last_weekly_rent_day", serviceSystem.economy.lastWeeklyRentDay)
+            p.putInteger("last_monthly_rent_day", serviceSystem.economy.lastMonthlyRentDay)
+            p.putBoolean("economy_small_rupiah", true)
+            p.putString("inventory_data", serviceSystem.inventory.serialize())
+            p.putInteger("last_promo_day", serviceSystem.lastPromoDay)
+            p.putInteger("promo_until_day", serviceSystem.promoBoostUntilDay)
+
+            // Quest (format v9 termasuk tahap intro/ready)
+            val questsCsv = questSystem.exportStatuses().entries.joinToString(";") {
+                "${it.key}=${it.value}"
+            }
+            p.putString("quests_csv", questsCsv)
+
+            p.flush()
+            true
+        } catch (t: Throwable) {
+            false
         }
-        p.putString("hired_employees_csv", hiredCsv)
-
-        // Story & Hubungan NPC
-        p.putString("story_chapter", storySystem.currentChapter.name)
-        p.putString("story_node_id", storySystem.activeNodeId)
-        p.putString("story_ending", storySystem.endingTitle ?: "")
-        p.putInteger("story_choices_made", storySystem.choicesMade)
-        val relationsCsv = storySystem.getAllRelationsSnapshot().entries.joinToString(",") {
-            "${it.key}=${it.value}"
-        }
-        p.putString("npc_relations_csv", relationsCsv)
-
-        // Buka/tutup bengkel, tas, promosi medsos
-        p.putString("player_name", serviceSystem.playerName)
-        p.putBoolean("name_chosen", serviceSystem.nameChosen)
-        p.putBoolean("workshop_open", serviceSystem.isWorkshopOpen)
-        p.putBoolean("intro_done", serviceSystem.introDone)
-        p.putInteger("intro_index", serviceSystem.introIndex)
-        p.putInteger("last_weekly_rent_day", serviceSystem.economy.lastWeeklyRentDay)
-        p.putInteger("last_monthly_rent_day", serviceSystem.economy.lastMonthlyRentDay)
-        p.putBoolean("economy_small_rupiah", true)
-        p.putString("inventory_data", serviceSystem.inventory.serialize())
-        p.putInteger("last_promo_day", serviceSystem.lastPromoDay)
-        p.putInteger("promo_until_day", serviceSystem.promoBoostUntilDay)
-
-        // Quest
-        val questsCsv = questSystem.exportStatuses().entries.joinToString(";") {
-            "${it.key}=${it.value}"
-        }
-        p.putString("quests_csv", questsCsv)
-
-        p.flush()
-        return true
     }
 
     fun loadGame(
@@ -86,107 +177,299 @@ class SaveLoadSystem(
         storySystem: StorySystem,
         questSystem: QuestSystem
     ): Boolean {
-        val p = prefs()
-        if (!p.getBoolean("has_save", false)) return false
+        val p = try { prefs() } catch (t: Throwable) { return false }
+        if (!safeBoolean(p, "has_save", false)) return false
 
-        val savedDay = p.getInteger("day", 1)
-        val savedHour = p.getFloat("hour", 8f)
-        serviceSystem.dayCycle.advanceHours(0f) { _, _ -> }
-        serviceSystem.restoreDayAndTime(savedDay, savedHour)
+        lastLoadedSaveVersion = safeInt(p, "save_version", 0).coerceIn(0, 1000)
+
+        // --- Field inti, dengan fallback backup_snapshot bila korup parah ---
+        val backup = parseBackupSnapshot(safeString(p, "backup_snapshot", ""))
+        val rawDay = safeInt(p, "day", Int.MIN_VALUE)
+        val backupDay = backup["day"]?.toIntOrNull()
+        val useBackup = (rawDay !in 1..100_000) && backupDay != null && backupDay in 1..100_000
+
+        fun coreInt(key: String, def: Int): Int =
+            if (useBackup) backup[key]?.toIntOrNull() ?: def else safeInt(p, key, def)
+        fun coreFloat(key: String, def: Float): Float =
+            if (useBackup) backup[key]?.toFloatOrNull() ?: def else safeFloat(p, key, def)
+        fun coreString(key: String, def: String): String =
+            if (useBackup) backup[key] ?: def else safeString(p, key, def)
+
+        val savedDay = coreInt("day", 1).coerceIn(1, 100_000)
+        val rawHour = coreFloat("hour", 8f)
+        val savedHour = if (rawHour.isNaN() || rawHour.isInfinite()) 8f
+                        else rawHour.coerceIn(0f, 23.99f)
+        runCatching { serviceSystem.restoreDayAndTime(savedDay, savedHour) }
 
         // Migrasi save lama berskala ratusan ribu/jutaan ke rupiah kecil:
         // nilai uang lama dibagi 100 sekali saja (ditandai economy_small_rupiah).
-        val smallRupiah = p.getBoolean("economy_small_rupiah", false)
+        val smallRupiah = if (useBackup) backup["economy_small_rupiah"] == "true"
+                          else safeBoolean(p, "economy_small_rupiah", false)
         fun money(key: String, def: Int): Int {
-            val v = p.getInteger(key, def)
-            return if (smallRupiah) v else v / 100
+            val v = coreInt(key, def)
+            val converted = if (smallRupiah) v else v / 100
+            return converted.coerceIn(0, 10_000_000)
         }
-        serviceSystem.restoreEconomyAndStock(
-            cash = money("cash", 2_500),
-            savings = money("savings", 500),
-            debt = money("debt", 15_000),
-            unpaidBills = money("unpaid_bills", 0),
-            partsStock = p.getInteger("parts_stock", 10),
-            completedJobs = p.getInteger("completed_jobs", 0)
-        )
-        serviceSystem.economy.restoreState(
-            serviceSystem.economy.cash, serviceSystem.economy.savings,
-            serviceSystem.economy.debt, serviceSystem.economy.unpaidBills,
-            lastWeeklyRentDayVal = p.getInteger("last_weekly_rent_day", 0),
-            lastMonthlyRentDayVal = p.getInteger("last_monthly_rent_day", 0)
-        )
+        runCatching {
+            serviceSystem.restoreEconomyAndStock(
+                cash = money("cash", 2_500),
+                savings = money("savings", 500),
+                debt = money("debt", 15_000),
+                unpaidBills = money("unpaid_bills", 0),
+                partsStock = safeInt(p, "parts_stock", 10).coerceIn(0, 100_000),
+                completedJobs = safeInt(p, "completed_jobs", 0).coerceIn(0, 1_000_000)
+            )
+            serviceSystem.economy.restoreState(
+                serviceSystem.economy.cash, serviceSystem.economy.savings,
+                serviceSystem.economy.debt, serviceSystem.economy.unpaidBills,
+                lastWeeklyRentDayVal = safeInt(p, "last_weekly_rent_day", 0).coerceIn(0, 100_000),
+                lastMonthlyRentDayVal = safeInt(p, "last_monthly_rent_day", 0).coerceIn(0, 100_000)
+            )
+        }
 
-        val ownedUpgrades = p.getString("upgrades_csv", "")
-            .split(",")
-            .mapNotNull { token -> WorkshopUpgradeType.entries.find { it.name == token.trim() } }
-            .toSet()
+        runCatching {
+            val ownedUpgrades = safeString(p, "upgrades_csv", "")
+                .split(",")
+                .mapNotNull { token -> WorkshopUpgradeType.entries.find { it.name == token.trim() } }
+                .toSet()
+            serviceSystem.progression.restoreState(
+                mechanicLevel = safeInt(p, "mechanic_level", 1).coerceIn(1, 20),
+                mechanicXp = safeInt(p, "mechanic_xp", 0).coerceIn(0, 1_000_000),
+                workshopLevel = safeInt(p, "workshop_level", 1).coerceIn(1, 20),
+                reputation = safeInt(p, "reputation", 12).coerceIn(0, 1000),
+                upgrades = ownedUpgrades
+            )
+        }
 
-        serviceSystem.progression.restoreState(
-            mechanicLevel = p.getInteger("mechanic_level", 1),
-            mechanicXp = p.getInteger("mechanic_xp", 0),
-            workshopLevel = p.getInteger("workshop_level", 1),
-            reputation = p.getInteger("reputation", 12),
-            upgrades = ownedUpgrades
-        )
+        runCatching {
+            val hiredEntries = safeString(p, "hired_employees_csv", "")
+                .split(";")
+                .filter { it.isNotBlank() }
+                .mapNotNull { entry ->
+                    val parts = entry.split(":")
+                    val id = parts.getOrNull(0)?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: return@mapNotNull null
+                    val skill = (parts.getOrNull(1)?.toIntOrNull() ?: 1).coerceIn(1, 5)
+                    val assigned = parts.getOrNull(2)?.toBooleanStrictOrNull() ?: true
+                    Triple(id, skill, assigned)
+                }
+            serviceSystem.employees.restoreHiredState(hiredEntries)
+        }
 
-        val hiredEntries = p.getString("hired_employees_csv", "")
-            .split(";")
-            .filter { it.isNotBlank() }
-            .mapNotNull { entry ->
-                val parts = entry.split(":")
-                val id = parts.getOrNull(0) ?: return@mapNotNull null
-                val skill = parts.getOrNull(1)?.toIntOrNull() ?: 1
-                val assigned = parts.getOrNull(2)?.toBooleanStrictOrNull() ?: true
-                Triple(id, skill, assigned)
-            }
-        serviceSystem.employees.restoreHiredState(hiredEntries)
+        runCatching {
+            val relationsMap = safeString(p, "npc_relations_csv", "")
+                .split(",")
+                .filter { it.contains("=") }
+                .mapNotNull { pair ->
+                    val idx = pair.indexOf("=")
+                    val value = pair.substring(idx + 1).toIntOrNull() ?: return@mapNotNull null
+                    pair.substring(0, idx).trim() to value.coerceIn(-100, 100)
+                }.toMap()
+            val endingStr = coreString("story_ending", "").ifBlank { null }
+            storySystem.restoreState(
+                chapterName = coreString("story_chapter", "CHAPTER_1_WARISAN"),
+                nodeId = coreString("story_node_id", "ch1_wijaya_1"),
+                ending = endingStr,
+                relations = relationsMap,
+                choicesMade = safeInt(p, "story_choices_made", 0).coerceIn(0, 1000)
+            )
+        }
 
-        val relationsMap = p.getString("npc_relations_csv", "")
-            .split(",")
-            .filter { it.contains("=") }
-            .associate { pair ->
-                val idx = pair.indexOf("=")
-                pair.substring(0, idx) to (pair.substring(idx + 1).toIntOrNull() ?: 0)
-            }
-        val endingStr = p.getString("story_ending", "").ifBlank { null }
-        storySystem.restoreState(
-            chapterName = p.getString("story_chapter", "CHAPTER_1_WARISAN"),
-            nodeId = p.getString("story_node_id", "ch1_wijaya_1"),
-            ending = endingStr,
-            relations = relationsMap,
-            choicesMade = p.getInteger("story_choices_made", 0)
-        )
+        runCatching {
+            val questMap = coreString("quests_csv", "")
+                .split(";")
+                .filter { it.contains("=") }
+                .associate { pair ->
+                    val idx = pair.indexOf("=")
+                    pair.substring(0, idx).trim() to pair.substring(idx + 1)
+                }
+            questSystem.importStatuses(questMap)
+        }
 
-        val questMap = p.getString("quests_csv", "")
-            .split(";")
-            .filter { it.contains("=") }
-            .associate { pair ->
-                val idx = pair.indexOf("=")
-                pair.substring(0, idx) to pair.substring(idx + 1)
-            }
-        questSystem.importStatuses(questMap)
+        // Posisi pemain: save lama tanpa posisi -> spawn.
+        lastLoadedPlayerPosition = if (safeContains(p, "player_x") && safeContains(p, "player_z")) {
+            LoadedPlayerState.sanitized(
+                safeFloat(p, "player_x", LoadedPlayerState.SPAWN.x),
+                safeFloat(p, "player_z", LoadedPlayerState.SPAWN.z),
+                safeFloat(p, "player_yaw", LoadedPlayerState.SPAWN.yaw)
+            )
+        } else {
+            LoadedPlayerState.SPAWN
+        }
+        runCatching { serviceSystem.restorePlayerPosition(lastLoadedPlayerPosition) }
+
+        // Antrean + order aktif (save lama: kosong).
+        runCatching {
+            val active = decodeOrder(safeString(p, "active_order_csv", ""))
+            val queued = safeString(p, "queue_orders_csv", "")
+                .split(";")
+                .mapNotNull { decodeOrder(it) }
+                .map { order ->
+                    if (order.status != ServiceTaskStatus.WAITING_IN_QUEUE) {
+                        order.status = ServiceTaskStatus.WAITING_IN_QUEUE
+                        order.progressSeconds = 0f
+                    }
+                    order
+                }
+                .take(if (active != null) 4 else 5)
+            val maxId = (queued.map { it.id } + listOfNotNull(active?.id)).maxOrNull() ?: 0
+            val nextId = maxOf(safeInt(p, "next_order_id", maxId + 1), maxId + 1, 1)
+                .coerceAtMost(1_000_000)
+            serviceSystem.restoreOrders(queued, active, nextId)
+        }
 
         // Save lama (sebelum fitur buka/tutup) dianggap bengkel sedang buka
         // supaya permainan lama tidak tiba-tiba berhenti dapat pelanggan.
         // Save lama sebelum dialog pembuka: anggap dialog sudah selesai
         // bila permainan sudah berjalan (hari > 1 atau sudah ada servis),
         // supaya pemain lama tidak dipaksa mengulang intro.
-        val introDoneDefault = savedDay > 1 || p.getInteger("completed_jobs", 0) > 0
-        serviceSystem.restoreExtras(
-            open = p.getBoolean("workshop_open", true),
-            inventoryData = p.getString("inventory_data", ""),
-            lastPromo = p.getInteger("last_promo_day", 0),
-            promoUntil = p.getInteger("promo_until_day", 0),
-            introDoneSaved = p.getBoolean("intro_done", introDoneDefault),
-            introIndexSaved = p.getInteger("intro_index", 0),
-            playerNameSaved = p.getString("player_name", "Raka"),
-            // Save lama tanpa kunci nama: pemain lama tidak dipaksa isi nama.
-            nameChosenSaved = if (p.contains("name_chosen")) p.getBoolean("name_chosen", false)
-                              else introDoneDefault
-        )
+        runCatching {
+            val introDoneDefault = savedDay > 1 || safeInt(p, "completed_jobs", 0) > 0
+            serviceSystem.restoreExtras(
+                open = safeBoolean(p, "workshop_open", true),
+                inventoryData = safeString(p, "inventory_data", ""),
+                lastPromo = safeInt(p, "last_promo_day", 0).coerceIn(0, 100_000),
+                promoUntil = safeInt(p, "promo_until_day", 0).coerceIn(0, 100_000),
+                introDoneSaved = safeBoolean(p, "intro_done", introDoneDefault),
+                introIndexSaved = safeInt(p, "intro_index", 0).coerceIn(0, 100),
+                playerNameSaved = safeString(p, "player_name", "Raka"),
+                // Save lama tanpa kunci nama: pemain lama tidak dipaksa isi nama.
+                nameChosenSaved = if (safeContains(p, "name_chosen")) {
+                    safeBoolean(p, "name_chosen", false)
+                } else {
+                    introDoneDefault
+                },
+                uncleChatCountSaved = safeInt(p, "uncle_chat_count", 0).coerceIn(0, 1_000_000),
+                totalDebtPaidSaved = if (safeContains(p, "total_debt_paid")) {
+                    safeInt(p, "total_debt_paid", 0).coerceIn(0, 10_000_000)
+                } else {
+                    null // save lama: diestimasi di restoreExtras dari sisa utang
+                }
+            )
+        }
 
         return true
     }
+
+    // ------------------------------------------------------------------
+    // Backup snapshot inti
+    // ------------------------------------------------------------------
+
+    /**
+     * Salin field inti save yang ada sekarang ke "backup_snapshot" sebelum
+     * ditimpa, supaya load punya cadangan bila penulisan baru korup.
+     * Format: key=value|key=value (nilai inti tidak mengandung '|').
+     * Snapshot lama yang bagus tidak ditimpa data korup (day tidak valid).
+     */
+    private fun writeBackupSnapshot(p: Preferences) {
+        try {
+            if (!safeBoolean(p, "has_save", false)) return
+            val day = safeInt(p, "day", Int.MIN_VALUE)
+            if (day !in 1..100_000) return
+            val snapshot = listOf(
+                "day" to day.toString(),
+                "hour" to safeFloat(p, "hour", 8f).toString(),
+                "cash" to safeInt(p, "cash", 0).toString(),
+                "savings" to safeInt(p, "savings", 0).toString(),
+                "debt" to safeInt(p, "debt", 0).toString(),
+                "unpaid_bills" to safeInt(p, "unpaid_bills", 0).toString(),
+                "economy_small_rupiah" to safeBoolean(p, "economy_small_rupiah", false).toString(),
+                "story_chapter" to safeString(p, "story_chapter", ""),
+                "story_node_id" to safeString(p, "story_node_id", ""),
+                "story_ending" to safeString(p, "story_ending", ""),
+                "quests_csv" to safeString(p, "quests_csv", "")
+            ).joinToString("|") { "${it.first}=${it.second.replace("|", " ")}" }
+            p.putString("backup_snapshot", snapshot)
+        } catch (t: Throwable) {
+            // Backup gagal tidak boleh menggagalkan save utama.
+        }
+    }
+
+    private fun parseBackupSnapshot(raw: String): Map<String, String> {
+        if (raw.isBlank()) return emptyMap()
+        return raw.split("|").mapNotNull { pair ->
+            val idx = pair.indexOf("=")
+            if (idx <= 0) null else pair.substring(0, idx).trim() to pair.substring(idx + 1)
+        }.toMap()
+    }
+
+    // ------------------------------------------------------------------
+    // Serialisasi order pelanggan (CSV aman, parse defensif)
+    // id,nama,tipe,model,servis,severity,status,progress,patience,r,g,b,a
+    // ------------------------------------------------------------------
+
+    private fun encodeOrder(order: CustomerOrder): String {
+        fun clean(s: String): String = s.replace(Regex("[,;=|]"), " ").trim()
+        val c = order.paintColor
+        return listOf(
+            order.id.toString(),
+            clean(order.customerName),
+            order.vehicleType.name,
+            clean(order.vehicleModel),
+            order.requestedService.name,
+            order.severity.name,
+            order.status.name,
+            order.progressSeconds.toString(),
+            order.patience.toString(),
+            c.r.toString(), c.g.toString(), c.b.toString(), c.a.toString()
+        ).joinToString(",")
+    }
+
+    private fun decodeOrder(raw: String): CustomerOrder? {
+        if (raw.isBlank()) return null
+        return try {
+            val f = raw.split(",")
+            if (f.size < 9) return null
+            val id = f[0].trim().toIntOrNull()?.takeIf { it > 0 } ?: return null
+            val vehicleType = VehicleType.entries.find { it.name == f[2].trim() } ?: return null
+            val service = ServiceType.entries.find { it.name == f[4].trim() } ?: return null
+            val severity = DamageSeverity.entries.find { it.name == f[5].trim() }
+                ?: DamageSeverity.SEDANG
+            val status = ServiceTaskStatus.entries.find { it.name == f[6].trim() }
+                ?: ServiceTaskStatus.WAITING_IN_QUEUE
+            fun channel(idx: Int, def: Float): Float {
+                val v = f.getOrNull(idx)?.trim()?.toFloatOrNull() ?: return def
+                return if (v.isNaN() || v.isInfinite()) def else v.coerceIn(0f, 1f)
+            }
+            val progress = f[7].trim().toFloatOrNull()
+                ?.takeIf { !it.isNaN() && !it.isInfinite() } ?: 0f
+            val patience = f[8].trim().toFloatOrNull()
+                ?.takeIf { !it.isNaN() && !it.isInfinite() } ?: 100f
+            CustomerOrder(
+                id = id,
+                customerName = f[1].trim().take(32).ifBlank { "Pelanggan" },
+                vehicleType = vehicleType,
+                vehicleModel = f[3].trim().take(48).ifBlank { vehicleType.displayName },
+                requestedService = service,
+                severity = severity,
+                paintColor = Color(channel(9, 0.82f), channel(10, 0.24f), channel(11, 0.20f), channel(12, 1f)),
+                status = status,
+                progressSeconds = progress.coerceIn(0f, service.workDurationSec * 3f),
+                patience = patience.coerceIn(0f, 100f)
+            )
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Pembaca field defensif: tipe salah / korup -> nilai default.
+    // ------------------------------------------------------------------
+
+    private fun safeInt(p: Preferences, key: String, def: Int): Int =
+        try { p.getInteger(key, def) } catch (t: Throwable) { def }
+
+    private fun safeFloat(p: Preferences, key: String, def: Float): Float =
+        try { p.getFloat(key, def) } catch (t: Throwable) { def }
+
+    private fun safeString(p: Preferences, key: String, def: String): String =
+        try { p.getString(key, def) ?: def } catch (t: Throwable) { def }
+
+    private fun safeBoolean(p: Preferences, key: String, def: Boolean): Boolean =
+        try { p.getBoolean(key, def) } catch (t: Throwable) { def }
+
+    private fun safeContains(p: Preferences, key: String): Boolean =
+        try { p.contains(key) } catch (t: Throwable) { false }
 }
 
 

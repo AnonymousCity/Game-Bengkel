@@ -86,6 +86,15 @@ class AssetPart(
         radius < 0.15f -> 1
         else -> 0
     }
+
+    /**
+     * Tag lampu v9: 0 = bukan lampu, 1 = lampu depan kendaraan,
+     * 2 = lampu belakang kendaraan, 3 = lampu jalan/fasad.
+     * Part bertag yang materialnya unik (unique=true) diatur
+     * emissive/diffuse-nya oleh WorkshopWorld3D saat malam tiba;
+     * part statis ter-merge tidak berubah (lihat WorkshopWorld3D).
+     */
+    var lightKind: Int = 0
 }
 
 /**

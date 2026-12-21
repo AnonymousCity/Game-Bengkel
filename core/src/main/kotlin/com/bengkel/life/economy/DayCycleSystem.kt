@@ -1,29 +1,76 @@
 package com.bengkel.life.economy
 
+/**
+ * Preset panjang hari (v9): berapa detik nyata untuk 1 jam game.
+ * Default NORMAL 20 detik/jam = 8 menit per hari penuh (v8: 8 detik/jam,
+ * terasa terlalu cepat). Ekonomi per hari tidak berubah oleh preset ini.
+ */
+enum class DayLengthPreset(
+    val label: String,
+    val secondsPerGameHour: Float
+) {
+    CEPAT("Cepat", 10f),
+    NORMAL("Normal", 20f),
+    LAMBAT("Lambat", 35f),
+    SANGAT_LAMBAT("Sangat Lambat", 55f);
+
+    /** Durasi satu hari penuh (24 jam game) dalam menit nyata. */
+    val minutesPerDay: Float
+        get() = secondsPerGameHour * 24f / 60f
+
+    /** Mis. "8 menit/hari" atau "22 menit/hari". */
+    val durationLabel: String
+        get() {
+            val m = minutesPerDay
+            val text = if (m == m.toInt().toFloat()) m.toInt().toString()
+                       else String.format("%.1f", m).replace('.', ',')
+            return "$text menit/hari"
+        }
+
+    /** Mis. "Normal (20 dtk/jam, 8 menit/hari)". */
+    val fullLabel: String
+        get() = "$label (${secondsPerGameHour.toInt()} dtk/jam, $durationLabel)"
+
+    companion object {
+        fun fromIndex(index: Int): DayLengthPreset =
+            entries[index.coerceIn(0, entries.lastIndex)]
+    }
+}
+
 class DayCycleSystem(
     initialDay: Int = 1,
-    private val realSecondsPerGameHour: Float = 8.0f
+    realSecondsPerGameHour: Float = DayLengthPreset.NORMAL.secondsPerGameHour
 ) {
-    var currentDay: Int = initialDay
+    var currentDay: Int = initialDay.coerceAtLeast(1)
         private set
 
     // Jam dalam format 0.0 .. 24.0 (mulai pukul 08:00 pagi)
     var hourOfDay: Float = 8.0f
         private set
 
-    private var elapsedAccumulator: Float = 0f
-
-    fun update(delta: Float, onNewDay: (completedDay: Int, newDay: Int) -> Unit) {
-        val clamped = delta.coerceAtMost(0.05f)
-        elapsedAccumulator += clamped
-        if (elapsedAccumulator >= realSecondsPerGameHour) {
-            val hoursPassed = (elapsedAccumulator / realSecondsPerGameHour).toInt()
-            elapsedAccumulator -= hoursPassed * realSecondsPerGameHour
-            advanceHours(hoursPassed.toFloat(), onNewDay)
+    /**
+     * Detik nyata per 1 jam game; bisa diubah kapan saja (preset panjang
+     * hari). Nilai tidak valid (NaN/<=0) diganti default Normal, nilai
+     * ekstrem di-clamp 1..600 detik/jam.
+     */
+    var realSecondsPerGameHour: Float = sanitizeSecondsPerHour(realSecondsPerGameHour)
+        set(value) {
+            field = sanitizeSecondsPerHour(value)
         }
+
+    /**
+     * Majukan waktu secara kontinu: jam bergerak halus mengikuti delta,
+     * menit pada HUD berubah bertahap (bukan lompat per jam).
+     * [onNewDay] dipanggil sekali untuk setiap hari yang terlewati.
+     */
+    fun update(delta: Float, onNewDay: (completedDay: Int, newDay: Int) -> Unit) {
+        if (delta.isNaN() || delta <= 0f) return
+        val safeDelta = delta.coerceAtMost(86_400f)
+        advanceHours(safeDelta / realSecondsPerGameHour, onNewDay)
     }
 
     fun advanceHours(hours: Float, onNewDay: (completedDay: Int, newDay: Int) -> Unit) {
+        if (hours.isNaN() || hours <= 0f) return
         hourOfDay += hours
         while (hourOfDay >= 24.0f) {
             hourOfDay -= 24.0f
@@ -47,10 +94,17 @@ class DayCycleSystem(
         return String.format("Hari %d | %02d:%02d (%s)", currentDay, hourInt, minuteInt, getTimePeriodLabel())
     }
 
-        fun restoreState(day: Int, hour: Float) {
-        currentDay = day.coerceAtLeast(1)
-        hourOfDay = hour.coerceIn(0f, 23.99f)
-        elapsedAccumulator = 0f
+    fun restoreState(day: Int, hour: Float) {
+        currentDay = day.coerceIn(1, 100_000)
+        hourOfDay = if (hour.isNaN() || hour.isInfinite()) 8f else hour.coerceIn(0f, 23.99f)
     }
 
+    private companion object {
+        fun sanitizeSecondsPerHour(value: Float): Float =
+            if (value.isNaN() || value.isInfinite() || value <= 0f) {
+                DayLengthPreset.NORMAL.secondsPerGameHour
+            } else {
+                value.coerceIn(1f, 600f)
+            }
+    }
 }

@@ -122,13 +122,20 @@ object MobilAsset {
         }
         detail(b.cylinder(g, 0.075f, 0.04f, 0f, 0.72f, 2.22f, Palette.CHROME, rx = 90f, gloss = true))
         for (side in listOf(-1f, 1f)) {
-            // lampu utama + sein + fog lamp
-            b.box(g, 0.42f, 0.17f, 0.08f, side * 0.66f, 0.76f, 2.16f, Palette.HEADLIGHT, emissive = true, gloss = true)
+            // lampu utama (unik + lightKind 1: menyala malam) + DRL + sein + fog lamp
+            val head = b.box(g, 0.42f, 0.17f, 0.08f, side * 0.66f, 0.76f, 2.16f,
+                Palette.HEADLIGHT, emissive = true, gloss = true, unique = true)
+            head.lightKind = 1
+            detail(b.box(g, 0.40f, 0.035f, 0.03f, side * 0.66f, 0.83f, 2.21f, col(0xDFF4FF), emissive = true), 2)
             detail(b.box(g, 0.14f, 0.17f, 0.08f, side * 0.86f, 0.76f, 2.13f, col(0xF59A23), emissive = true))
             detail(b.cylinder(g, 0.07f, 0.05f, side * 0.62f, 0.42f, 2.33f, Palette.HEADLIGHT, rx = 90f, emissive = true))
-            // lampu belakang
-            b.box(g, 0.46f, 0.16f, 0.08f, side * 0.62f, 0.78f, -2.17f, Palette.TAILLIGHT, emissive = true, gloss = true)
+            // lampu belakang (unik + lightKind 2) + reflektor bemper
+            val tail = b.box(g, 0.46f, 0.16f, 0.08f, side * 0.62f, 0.78f, -2.17f,
+                Palette.TAILLIGHT, emissive = true, gloss = true, unique = true)
+            tail.lightKind = 2
             detail(b.box(g, 0.20f, 0.07f, 0.08f, side * 0.62f, 0.64f, -2.17f, Palette.WHITE, emissive = true))
+            detail(b.box(g, 0.30f, 0.05f, 0.03f, side * 0.68f, 0.40f, -2.33f, Palette.TAILLIGHT, emissive = true), 2)
+            detail(b.box(g, 0.05f, 0.06f, 0.22f, side * 0.93f, 0.72f, 1.95f, col(0xF59A23), emissive = true), 2)
         }
         detail(b.box(g, 0.56f, 0.18f, 0.03f, 0f, 0.46f, 2.34f, Palette.WHITE, tex = "license_plate.png", texFit = true))
         detail(b.box(g, 0.56f, 0.18f, 0.03f, 0f, 0.52f, -2.34f, Palette.WHITE, tex = "license_plate.png", texFit = true))
@@ -153,6 +160,33 @@ object MobilAsset {
             detail(b.box(g, 0.03f, 0.14f, 0.20f, side * 1.07f, 1.04f, cabinZ + cabinLen * 0.42f, Palette.GLASS_LIGHT, gloss = true))
         }
 
+        // ---- Detail skin v9: garis bodi, skirt, roof rail/spoiler, mudflap ----
+        for (side in listOf(-1f, 1f)) {
+            // garis karakter bodi miring + lis bawah pintu (side skirt)
+            detail(b.box(g, 0.025f, 0.045f, 3.3f, side * 0.925f, 0.66f, -0.1f, Palette.BLACK, rx = 2f))
+            detail(b.box(g, 0.06f, 0.14f, 2.5f, side * 0.90f, 0.30f, 0f, Palette.STEEL_DARK))
+            // lengkung roda (trim fender)
+            for (wz in listOf(1.42f, -1.42f)) {
+                detail(b.cylinder(g, 0.46f, 0.05f, side * 0.90f, 0.38f, wz, Palette.BLACK, rz = 90f, divisions = 18))
+                detail(b.box(g, 0.04f, 0.22f, 0.30f, side * 0.84f, 0.16f, wz - 0.48f, Palette.BLACK), 2)
+            }
+            // indikator spion
+            detail(b.box(g, 0.03f, 0.035f, 0.18f, side * 1.07f, 0.98f, cabinZ + cabinLen * 0.42f,
+                col(0xF59A23), emissive = true), 2)
+        }
+        if (type == MobilType.MPV) {
+            for (side in listOf(-1f, 1f)) {
+                detail(b.box(g, 0.06f, 0.06f, cabinLen * 0.8f, side * 0.62f, roofY + 0.10f, cabinZ, Palette.STEEL_DARK))
+            }
+        }
+        if (type == MobilType.HATCHBACK || type == MobilType.SEDAN) {
+            detail(b.box(g, 1.45f, 0.05f, 0.28f, 0f, roofY + 0.06f, cabinZ - cabinLen * 0.52f,
+                Palette.BLACK, rx = -10f))
+        }
+        // ujung knalpot krom kedua + diffuser belakang
+        detail(b.cylinder(g, 0.04f, 0.22f, -0.58f, 0.28f, -2.30f, Palette.CHROME, rx = 90f, gloss = true), 2)
+        detail(b.box(g, 1.35f, 0.16f, 0.06f, 0f, 0.30f, -2.32f, Palette.BLACK))
+
         // ---- Roda: ban, velg, jari-jari berputar ----
         for (side in listOf(-1f, 1f)) {
             for (wz in listOf(1.42f, -1.42f)) {
@@ -173,6 +207,15 @@ object MobilAsset {
                 }
                 val hub = detail(b.cylinder(g, 0.065f, 0.29f, wx, 0.345f, wz, Palette.STEEL, rz = 90f, gloss = true))
                 hub.spin = true
+            }
+        }
+        // LOD v9: part kecil non-inti jadi detail 1 (dilewati >jarak
+        // detail), kecuali lampu (menyala malam) dan roda berputar.
+        for (part in g.parts) {
+            if (part.detailLevel == 0 && part.radius < 0.55f &&
+                part.lightKind == 0 && !part.spin
+            ) {
+                part.detailLevel = 1
             }
         }
         return MobilResult(g, bodyParts)

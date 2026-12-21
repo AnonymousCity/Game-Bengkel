@@ -6,7 +6,9 @@ enum class InteractableKind {
     PARTS_RACK,
     COMPRESSOR,
     SHOP_CASHIER,
-    PAMAN
+    PAMAN,
+    /** NPC quest fisik v9 (Pak Wijaya, Bu Ratna, Bara, Dito). */
+    QUEST_NPC
 }
 
 data class InteractableTarget(
@@ -15,6 +17,11 @@ data class InteractableTarget(
     val kind: InteractableKind
 )
 
+/**
+ * Lokasi teleport kota. Spawn selalu di trotoar/halaman aman di luar
+ * collider bangunan dan di luar aspal. Konvensi spawnYaw pemain:
+ * -90 = menghadap utara (-Z), 90 = selatan (+Z), 0 = timur, 180 = barat.
+ */
 enum class CityLocation(
     val displayName: String,
     val spawnX: Float,
@@ -23,15 +30,18 @@ enum class CityLocation(
 ) {
     BENGKEL_UTAMA("Bengkel Utama", 0f, 7.5f, -90f),
     JALAN_RAYA("Jalan Raya & Parkir", 0f, 19.3f, -90f),
-    TOKO_SUKU_CADANG("Toko Suku Cadang (Bu Ratna)", -16.0f, 9.2f, -90f),
-    SPBU("SPBU Kota", 16.0f, 9.2f, -90f),
-    BENGKEL_PESAING("Bengkel Pesaing (Bara)", 15.5f, -10.5f, -54f),
-    // Spawn rumah di halaman depan teras (di luar collider rumah -21,-17);
-    // spawn lama (-18,-14) di dalam collider sehingga pemain terjebak.
-    RUMAH_PEMAIN("Rumah Raka", -16.4f, -11.1f, -128f),
-    // Blok baru hasil perluasan kota (spawn di trotoar/jalan lingkungan,
-    // di luar collider bangunan)
-    PERUMAHAN_UTARA("Perumahan Utara", -38f, -21.5f, -90f),
-    RUKO_SELATAN("Ruko Selatan", 24f, 31.5f, 90f),
-    GAPURA_TIMUR("Gapura Timur", 47f, 9.35f, 90f)
+    TOKO_SUKU_CADANG("Toko Suku Cadang (Bu Ratna)", -14.8f, 7.8f, -135f),
+    SPBU("SPBU Kota", 19.0f, 9.1f, -90f),
+    // Bengkel pesaing kini sejajar jalan lingkungan utara (front ke utara)
+    BENGKEL_PESAING("Bengkel Pesaing (Bara)", 21.0f, -20.6f, 90f),
+    // Rumah Raka sejajar jalan lingkungan utara, spawn di halaman depan
+    RUMAH_PEMAIN("Rumah Raka", -21.0f, -20.2f, 90f),
+    PERUMAHAN_UTARA("Perumahan Utara", -20.0f, -21.85f, 90f),
+    RUKO_SELATAN("Taman & Ruko Selatan", 0f, 38.15f, 90f),
+    GAPURA_TIMUR("Gapura Timur", 63.0f, 9.1f, 0f),
+    // ---- Distrik baru v9 ----
+    PERUMAHAN_BARU("Perumahan Baru", -7.0f, -45.15f, -90f),
+    PERTOKOAN_SELATAN("Pertokoan Selatan", 8.0f, 51.15f, 90f),
+    KAWASAN_GUDANG("Kawasan Gudang", -59.65f, -6.0f, 180f),
+    TAMAN_KOTA("Taman Kota", 0f, 44.85f, -90f)
 }
