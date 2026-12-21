@@ -98,9 +98,9 @@ class StorySystem {
                 DialogueChoice(
                     id = "c2_discount",
                     label = "Boleh saya minta modal awal kecil untuk beli oli & baut?",
-                    replyLine = "Ini Rp50.000 sebagai bantuan awal. Jangan disia-siakan.",
+                    replyLine = "Ini Rp250 sebagai bantuan awal. Jangan disia-siakan.",
                     relationDelta = 5,
-                    cashDelta = 50_000,
+                    cashDelta = 250,
                     advanceChapter = true
                 )
             )
@@ -147,7 +147,7 @@ class StorySystem {
                     replyLine = "Ending Terbuka: Raja Otomotif Kota — Bengkel berkembang pesat dengan tim mekanik solid.",
                     relationDelta = 10,
                     reputationDelta = 8,
-                    cashDelta = 100_000,
+                    cashDelta = 500,
                     advanceChapter = true
                 )
             )

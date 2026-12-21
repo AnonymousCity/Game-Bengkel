@@ -56,7 +56,7 @@ class QuestSystem {
             objectiveType = QuestObjectiveType.COMPLETE_SERVICES,
             targetValue = 1,
             relatedNpc = "Pak Wijaya",
-            reward = QuestReward(money = 120_000, xp = 60, reputation = 5),
+            reward = QuestReward(money = 600, xp = 60, reputation = 5),
             nextQuestIds = listOf("mq_2_compressor", "sq_1_first_mechanic")
         ),
         QuestDefinition(
@@ -67,7 +67,7 @@ class QuestSystem {
             objectiveType = QuestObjectiveType.BUY_COMPRESSOR_UPGRADE,
             targetValue = 1,
             relatedNpc = "Bu Ratna",
-            reward = QuestReward(money = 150_000, xp = 80, reputation = 6),
+            reward = QuestReward(money = 750, xp = 80, reputation = 6),
             nextQuestIds = listOf("mq_3_story_progress", "sq_2_debt_relief")
         ),
         QuestDefinition(
@@ -78,7 +78,7 @@ class QuestSystem {
             objectiveType = QuestObjectiveType.TALK_STORY_CHOICE,
             targetValue = 3,
             relatedNpc = "Bara & Bu Ratna",
-            reward = QuestReward(money = 250_000, xp = 120, reputation = 10),
+            reward = QuestReward(money = 1_250, xp = 120, reputation = 10),
             nextQuestIds = listOf("mq_4_big_workshop")
         ),
         QuestDefinition(
@@ -89,7 +89,7 @@ class QuestSystem {
             objectiveType = QuestObjectiveType.COMPLETE_SERVICES,
             targetValue = 5,
             relatedNpc = "Raka",
-            reward = QuestReward(money = 500_000, xp = 200, reputation = 15),
+            reward = QuestReward(money = 2_500, xp = 200, reputation = 15),
             nextQuestIds = emptyList()
         ),
         QuestDefinition(
@@ -100,18 +100,18 @@ class QuestSystem {
             objectiveType = QuestObjectiveType.HIRE_MECHANIC,
             targetValue = 1,
             relatedNpc = "Dito",
-            reward = QuestReward(money = 100_000, xp = 70, reputation = 4),
+            reward = QuestReward(money = 500, xp = 70, reputation = 4),
             nextQuestIds = emptyList()
         ),
         QuestDefinition(
             id = "sq_2_debt_relief",
             category = QuestCategory.SIDE_QUEST,
             title = "Kurangi Utang Warisan Ayah",
-            description = "Cicil utang ayah minimal Rp500.000 pada tab Keuangan.",
+            description = "Cicil utang ayah minimal Rp2.500 pada tab Keuangan.",
             objectiveType = QuestObjectiveType.PAY_DEBT_AMOUNT,
-            targetValue = 500_000,
+            targetValue = 2_500,
             relatedNpc = "Pak Wijaya",
-            reward = QuestReward(money = 180_000, xp = 90, reputation = 6),
+            reward = QuestReward(money = 900, xp = 90, reputation = 6),
             nextQuestIds = emptyList()
         )
     )

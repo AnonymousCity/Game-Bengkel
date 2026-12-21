@@ -10,7 +10,9 @@ import com.bengkel.life.workshop.WorkshopServiceSystem
 class SaveLoadSystem(
     private val prefsName: String = "bengkel_life_simulator_save_v1"
 ) {
-    private fun prefs(): Preferences = Gdx.app.getPreferences(prefsName)
+    private fun prefs(): Preferences =
+        // Di luar aplikasi LibGDX (mis. tes logika) pakai penyimpanan memori
+        if (Gdx.app != null) Gdx.app.getPreferences(prefsName) else MemoryPreferences
 
     fun hasSavedGame(): Boolean = prefs().getBoolean("has_save", false)
 
@@ -56,6 +58,19 @@ class SaveLoadSystem(
         }
         p.putString("npc_relations_csv", relationsCsv)
 
+        // Buka/tutup bengkel, tas, promosi medsos
+        p.putString("player_name", serviceSystem.playerName)
+        p.putBoolean("name_chosen", serviceSystem.nameChosen)
+        p.putBoolean("workshop_open", serviceSystem.isWorkshopOpen)
+        p.putBoolean("intro_done", serviceSystem.introDone)
+        p.putInteger("intro_index", serviceSystem.introIndex)
+        p.putInteger("last_weekly_rent_day", serviceSystem.economy.lastWeeklyRentDay)
+        p.putInteger("last_monthly_rent_day", serviceSystem.economy.lastMonthlyRentDay)
+        p.putBoolean("economy_small_rupiah", true)
+        p.putString("inventory_data", serviceSystem.inventory.serialize())
+        p.putInteger("last_promo_day", serviceSystem.lastPromoDay)
+        p.putInteger("promo_until_day", serviceSystem.promoBoostUntilDay)
+
         // Quest
         val questsCsv = questSystem.exportStatuses().entries.joinToString(";") {
             "${it.key}=${it.value}"
@@ -79,13 +94,26 @@ class SaveLoadSystem(
         serviceSystem.dayCycle.advanceHours(0f) { _, _ -> }
         serviceSystem.restoreDayAndTime(savedDay, savedHour)
 
+        // Migrasi save lama berskala ratusan ribu/jutaan ke rupiah kecil:
+        // nilai uang lama dibagi 100 sekali saja (ditandai economy_small_rupiah).
+        val smallRupiah = p.getBoolean("economy_small_rupiah", false)
+        fun money(key: String, def: Int): Int {
+            val v = p.getInteger(key, def)
+            return if (smallRupiah) v else v / 100
+        }
         serviceSystem.restoreEconomyAndStock(
-            cash = p.getInteger("cash", 650_000),
-            savings = p.getInteger("savings", 100_000),
-            debt = p.getInteger("debt", 2_500_000),
-            unpaidBills = p.getInteger("unpaid_bills", 0),
+            cash = money("cash", 2_500),
+            savings = money("savings", 500),
+            debt = money("debt", 15_000),
+            unpaidBills = money("unpaid_bills", 0),
             partsStock = p.getInteger("parts_stock", 10),
             completedJobs = p.getInteger("completed_jobs", 0)
+        )
+        serviceSystem.economy.restoreState(
+            serviceSystem.economy.cash, serviceSystem.economy.savings,
+            serviceSystem.economy.debt, serviceSystem.economy.unpaidBills,
+            lastWeeklyRentDayVal = p.getInteger("last_weekly_rent_day", 0),
+            lastMonthlyRentDayVal = p.getInteger("last_monthly_rent_day", 0)
         )
 
         val ownedUpgrades = p.getString("upgrades_csv", "")
@@ -138,6 +166,52 @@ class SaveLoadSystem(
             }
         questSystem.importStatuses(questMap)
 
+        // Save lama (sebelum fitur buka/tutup) dianggap bengkel sedang buka
+        // supaya permainan lama tidak tiba-tiba berhenti dapat pelanggan.
+        // Save lama sebelum dialog pembuka: anggap dialog sudah selesai
+        // bila permainan sudah berjalan (hari > 1 atau sudah ada servis),
+        // supaya pemain lama tidak dipaksa mengulang intro.
+        val introDoneDefault = savedDay > 1 || p.getInteger("completed_jobs", 0) > 0
+        serviceSystem.restoreExtras(
+            open = p.getBoolean("workshop_open", true),
+            inventoryData = p.getString("inventory_data", ""),
+            lastPromo = p.getInteger("last_promo_day", 0),
+            promoUntil = p.getInteger("promo_until_day", 0),
+            introDoneSaved = p.getBoolean("intro_done", introDoneDefault),
+            introIndexSaved = p.getInteger("intro_index", 0),
+            playerNameSaved = p.getString("player_name", "Raka"),
+            // Save lama tanpa kunci nama: pemain lama tidak dipaksa isi nama.
+            nameChosenSaved = if (p.contains("name_chosen")) p.getBoolean("name_chosen", false)
+                              else introDoneDefault
+        )
+
         return true
     }
+}
+
+
+/** Preferences sederhana di memori untuk tes logika tanpa aplikasi LibGDX. */
+private object MemoryPreferences : Preferences {
+    private val map = mutableMapOf<String, Any>()
+    override fun putBoolean(key: String, value: Boolean): Preferences { map[key] = value; return this }
+    override fun putInteger(key: String, value: Int): Preferences { map[key] = value; return this }
+    override fun putLong(key: String, value: Long): Preferences { map[key] = value; return this }
+    override fun putFloat(key: String, value: Float): Preferences { map[key] = value; return this }
+    override fun putString(key: String, value: String): Preferences { map[key] = value; return this }
+    override fun put(map: MutableMap<String, *>): Preferences { this.map.putAll(map.filterValues { it != null } as Map<String, Any>); return this }
+    override fun getBoolean(key: String): Boolean = getBoolean(key, false)
+    override fun getBoolean(key: String, defValue: Boolean): Boolean = map[key] as? Boolean ?: defValue
+    override fun getInteger(key: String): Int = getInteger(key, 0)
+    override fun getInteger(key: String, defValue: Int): Int = map[key] as? Int ?: defValue
+    override fun getLong(key: String): Long = getLong(key, 0L)
+    override fun getLong(key: String, defValue: Long): Long = map[key] as? Long ?: defValue
+    override fun getFloat(key: String): Float = getFloat(key, 0f)
+    override fun getFloat(key: String, defValue: Float): Float = map[key] as? Float ?: defValue
+    override fun getString(key: String): String = getString(key, "")
+    override fun getString(key: String, defValue: String): String = map[key] as? String ?: defValue
+    override fun get(): MutableMap<String, *> = map.toMutableMap()
+    override fun contains(key: String): Boolean = map.containsKey(key)
+    override fun clear() { map.clear() }
+    override fun remove(key: String) { map.remove(key) }
+    override fun flush() {}
 }

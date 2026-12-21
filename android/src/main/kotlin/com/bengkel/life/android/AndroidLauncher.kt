@@ -12,6 +12,9 @@ class AndroidLauncher : AndroidApplication() {
             useAccelerometer = false
             useCompass = false
             useImmersiveMode = true
+            // Tombol Back HP ditangani game (tutup overlay/pause),
+            // bukan langsung keluar aplikasi.
+            catchBackKey = true
         }
         initialize(BengkelGame(), config)
     }

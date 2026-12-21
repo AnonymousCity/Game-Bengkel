@@ -20,13 +20,13 @@ enum class ServiceType(
     val workDurationSec: Float,
     val indicatorColor: Color
 ) {
-    GANTI_OLI("Ganti Oli", 65_000, 35_000, 3.0f, Color(0.92f, 0.72f, 0.14f, 1f)),
-    GANTI_BAN("Ganti Ban", 90_000, 55_000, 4.0f, Color(0.30f, 0.32f, 0.36f, 1f)),
-    PERBAIKI_MESIN("Perbaiki Mesin", 220_000, 110_000, 6.0f, Color(0.85f, 0.25f, 0.18f, 1f)),
-    PERBAIKI_REM("Perbaiki Rem", 120_000, 65_000, 4.5f, Color(0.88f, 0.42f, 0.14f, 1f)),
-    GANTI_AKI("Ganti Aki", 110_000, 75_000, 3.0f, Color(0.18f, 0.72f, 0.45f, 1f)),
-    CUCI_KENDARAAN("Cuci Kendaraan", 45_000, 10_000, 2.5f, Color(0.24f, 0.66f, 0.92f, 1f)),
-    CAT_ULANG("Cat Ulang", 260_000, 130_000, 6.5f, Color(0.76f, 0.28f, 0.78f, 1f))
+    GANTI_OLI("Ganti Oli", 300, 150, 3.0f, Color(0.92f, 0.72f, 0.14f, 1f)),
+    GANTI_BAN("Ganti Ban", 400, 250, 4.0f, Color(0.30f, 0.32f, 0.36f, 1f)),
+    PERBAIKI_MESIN("Perbaiki Mesin", 950, 550, 6.0f, Color(0.85f, 0.25f, 0.18f, 1f)),
+    PERBAIKI_REM("Perbaiki Rem", 500, 350, 4.5f, Color(0.88f, 0.42f, 0.14f, 1f)),
+    GANTI_AKI("Ganti Aki", 450, 300, 3.0f, Color(0.18f, 0.72f, 0.45f, 1f)),
+    CUCI_KENDARAAN("Cuci Kendaraan", 200, 50, 2.5f, Color(0.24f, 0.66f, 0.92f, 1f)),
+    CAT_ULANG("Cat Ulang", 1_100, 700, 6.5f, Color(0.76f, 0.28f, 0.78f, 1f))
 }
 
 enum class ServiceTaskStatus {

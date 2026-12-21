@@ -34,7 +34,7 @@ class WorldInteractionSystem(
     fun interactWithFocused(): String {
         val target = focusedTarget
         if (target == null) {
-            return "Arahkan bidikan ke kendaraan servis, meja kerja, rak suku cadang, atau kompresor."
+            return "Arahkan bidikan ke Paman Darma, kendaraan servis, meja kerja, rak suku cadang, atau kompresor."
         }
 
         return when (target.kind) {
@@ -52,6 +52,8 @@ class WorldInteractionSystem(
                 serviceSystem.restockParts()
                 serviceSystem.lastStatusMessage
             }
+            InteractableKind.SHOP_CASHIER -> "Kasir toko siap melayani. (Menu toko dibuka dari layar)"
+            InteractableKind.PAMAN -> serviceSystem.talkToUncle()
             InteractableKind.COMPRESSOR -> {
                 val active = serviceSystem.activeOrder
                 if (active != null && active.status == ServiceTaskStatus.IN_SERVICE) {

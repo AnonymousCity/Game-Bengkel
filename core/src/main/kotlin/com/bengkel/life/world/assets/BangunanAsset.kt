@@ -132,9 +132,82 @@ object BangunanAsset {
     fun tokoBangunan(b: AssetBuilder): AssetGroup {
         val g = AssetGroup()
         val green = col(0x14532D)
-        // badan toko
-        b.box(g, 15f, 4.8f, 7.5f, 0f, 2.4f, 0f, Palette.WHITE, tex = "wall_plaster.png")
-        b.box(g, 15.1f, 1.0f, 7.6f, 0f, 0.5f, 0f, Palette.WHITE, tex = "wall_brick.png")
+        // badan toko BERONGGA (interior bisa dimasuki pemain):
+        // dinding belakang, samping, depan berlubang pintu di x 0,0..1,9,
+        // lantai keramik, plafon. Pintu di sisi +Z lokal.
+        b.box(g, 15f, 4.8f, 0.45f, 0f, 2.4f, -3.55f, Palette.WHITE, tex = "wall_plaster.png")
+        b.box(g, 0.45f, 4.8f, 7.5f, -7.3f, 2.4f, 0f, Palette.WHITE, tex = "wall_plaster.png")
+        b.box(g, 0.45f, 4.8f, 7.5f, 7.3f, 2.4f, 0f, Palette.WHITE, tex = "wall_plaster.png")
+        // dinding depan: kiri & kanan pintu + balok di atas pintu
+        b.box(g, 7.5f, 4.8f, 0.45f, -3.75f, 2.4f, 3.55f, Palette.WHITE, tex = "wall_plaster.png")
+        b.box(g, 5.6f, 4.8f, 0.45f, 4.7f, 2.4f, 3.55f, Palette.WHITE, tex = "wall_plaster.png")
+        b.box(g, 1.9f, 1.7f, 0.45f, 0.95f, 3.95f, 3.55f, Palette.WHITE, tex = "wall_plaster.png")
+        // band bata bawah (mengikuti dinding, tidak menutup pintu)
+        b.box(g, 15.1f, 1.0f, 0.52f, 0f, 0.5f, -3.55f, Palette.WHITE, tex = "wall_brick.png")
+        b.box(g, 0.52f, 1.0f, 7.6f, -7.3f, 0.5f, 0f, Palette.WHITE, tex = "wall_brick.png")
+        b.box(g, 0.52f, 1.0f, 7.6f, 7.3f, 0.5f, 0f, Palette.WHITE, tex = "wall_brick.png")
+        b.box(g, 7.5f, 1.0f, 0.52f, -3.75f, 0.5f, 3.55f, Palette.WHITE, tex = "wall_brick.png")
+        b.box(g, 5.6f, 1.0f, 0.52f, 4.7f, 0.5f, 3.55f, Palette.WHITE, tex = "wall_brick.png")
+        // lantai + plafon interior + lampu gantung dalam toko
+        b.box(g, 14.6f, 0.12f, 7.1f, 0f, 0.06f, 0f, Palette.WHITE, tex = "floor_concrete.png")
+        b.box(g, 15f, 0.18f, 7.5f, 0f, 4.72f, 0f, col(0xE8E2D2))
+        for (lx in listOf(-4.5f, 0f, 4.5f)) {
+            b.cylinder(g, 0.025f, 0.7f, lx, 4.3f, 0f, Palette.BLACK)
+            b.cone(g, 0.36f, 0.32f, lx, 3.85f, 0f, green, divisions = 20)
+            b.sphere(g, 0.12f, lx, 3.72f, 0f, Palette.HEADLIGHT, emissive = true)
+        }
+        // ---- Interior: rak barang di dinding belakang & samping ----
+        fun rakDinding(cx: Float, cz: Float, ry: Float) {
+            val rad = Math.toRadians(ry.toDouble())
+            val fx = kotlin.math.sin(rad).toFloat(); val fz = kotlin.math.cos(rad).toFloat()
+            val sx = kotlin.math.cos(rad).toFloat(); val sz = -kotlin.math.sin(rad).toFloat()
+            for (px in listOf(-1.35f, 1.35f)) {
+                b.box(g, 0.10f, 2.5f, 0.10f, cx + sx * px, 1.25f, cz + sz * px, Palette.STEEL_DARK, ry = ry)
+            }
+            val itemColors = listOf(Palette.ORANGE, Palette.BLUE_LIFT, Palette.RED_TOOL, col(0x3E7C4F), col(0xF2C230), Palette.WHITE)
+            for (shelf in 0 until 4) {
+                val sy = 0.35f + shelf * 0.62f
+                b.box(g, 2.9f, 0.07f, 0.55f, cx, sy, cz, Palette.WOOD, ry = ry)
+                for (item in 0 until 5) {
+                    val off = -1.15f + item * 0.58f
+                    val ix = cx + sx * off + fx * 0.05f
+                    val iz = cz + sz * off + fz * 0.05f
+                    val c = itemColors[(shelf * 5 + item) % itemColors.size]
+                    if ((shelf + item) % 3 == 0) {
+                        b.box(g, 0.40f, 0.44f, 0.38f, ix, sy + 0.26f, iz, c, ry = ry, gloss = true)
+                    } else {
+                        b.cylinder(g, 0.16f, 0.42f, ix, sy + 0.25f, iz, c, gloss = true)
+                        b.cylinder(g, 0.165f, 0.05f, ix, sy + 0.48f, iz, Palette.CHROME, gloss = true)
+                    }
+                }
+            }
+        }
+        rakDinding(-4.6f, -3.05f, 0f)
+        rakDinding(-1.4f, -3.05f, 0f)
+        rakDinding(1.8f, -3.05f, 0f)
+        rakDinding(5.0f, -3.05f, 0f)
+        rakDinding(-6.85f, -0.6f, 90f)
+        rakDinding(6.85f, -0.6f, -90f)
+        // rak gondola tengah + tumpukan dus
+        rakDinding(3.6f, 0.6f, 0f)
+        for (i in 0 until 3) {
+            b.box(g, 0.85f, 0.6f, 0.85f, -5.9f + (i % 2) * 0.9f, 0.42f + (i / 2) * 0.62f, 2.6f,
+                col(0xB98A56), ry = i * 9f)
+        }
+        // ---- Meja kasir (kasir NPC berdiri di belakangnya, z lokal 0,75) ----
+        b.box(g, 2.6f, 1.05f, 0.85f, -3.4f, 0.55f, 1.55f, green)
+        b.box(g, 2.75f, 0.09f, 1.0f, -3.4f, 1.12f, 1.55f, Palette.WOOD)
+        b.box(g, 2.6f, 0.30f, 0.06f, -3.4f, 0.82f, 1.99f, Palette.YELLOW_LINE)
+        // mesin kasir + layar + timbangan kecil di atas meja
+        b.box(g, 0.52f, 0.34f, 0.46f, -4.15f, 1.34f, 1.45f, Palette.STEEL_DARK)
+        b.box(g, 0.46f, 0.34f, 0.05f, -4.15f, 1.66f, 1.32f, Palette.BLACK, rx = -14f)
+        b.box(g, 0.40f, 0.27f, 0.03f, -4.15f, 1.66f, 1.36f, col(0x7FE0C3), rx = -14f, emissive = true)
+        b.box(g, 0.40f, 0.06f, 0.40f, -2.75f, 1.20f, 1.55f, Palette.CHROME, gloss = true)
+        // papan "KASIR" di atas meja
+        signBoard(b, g, "sign_kasir.png", 1.5f, 0.5f, -3.4f, 2.55f, 1.55f)
+        for (sx in listOf(-4.0f, -2.8f)) {
+            b.cylinder(g, 0.03f, 0.9f, sx, 3.15f, 1.55f, Palette.STEEL_DARK)
+        }
         // atap + fasad
         b.box(g, 15.8f, 0.16f, 8.6f, 0f, 5.15f, 0.2f, Palette.WHITE, tex = "roof_metal.png", rx = 6f)
         b.box(g, 15.4f, 1.5f, 0.55f, 0f, 4.35f, 3.85f, green)
@@ -147,27 +220,25 @@ object BangunanAsset {
         for (px in listOf(-7.0f, -3.5f, 0f, 3.5f, 7.0f)) {
             b.cylinder(g, 0.055f, 2.95f, px, 1.48f, 5.95f, Palette.STEEL_DARK)
         }
-        // etalase kaca lebar + pintu geser terbuka + interior rak
-        b.box(g, 13.6f, 2.9f, 0.25f, 0f, 1.55f, 3.42f, col(0x2A2E33)) // ruang gelap dalam
-        for (i in 0 until 5) { // rak di dalam etalase
-            val rxPos = -5.4f + i * 2.7f
-            b.box(g, 2.2f, 2.3f, 0.14f, rxPos, 1.35f, 3.56f, Palette.WOOD)
-            for (shelf in 0 until 3) {
-                for (item in 0 until 4) {
-                    val c = listOf(Palette.ORANGE, Palette.BLUE_LIFT, Palette.RED_TOOL, col(0x3E7C4F))[(i + shelf + item) % 4]
-                    b.cylinder(g, 0.155f, 0.38f, rxPos - 0.75f + item * 0.5f, 0.78f + shelf * 0.68f, 3.72f, c, gloss = true)
-                }
-            }
+        // etalase kaca di kiri & kanan pintu (pintu x 0,0..1,9 terbuka,
+        // pemain bisa masuk ke interior)
+        for (px in listOf(-6.8f, -3.4f, 0f, 1.9f, 4.6f, 6.8f)) {
+            b.box(g, 0.16f, 3.0f, 0.16f, px, 1.55f, 3.82f, Palette.STEEL_DARK)
         }
-        for (px in listOf(-6.8f, -3.4f, 0f, 3.4f, 6.8f)) {
-            b.box(g, 0.16f, 3.0f, 0.16f, px, 1.55f, 3.78f, Palette.STEEL_DARK)
+        b.box(g, 13.8f, 0.18f, 0.18f, 0f, 3.08f, 3.82f, Palette.STEEL_DARK)
+        b.box(g, 13.8f, 0.16f, 0.18f, 0f, 0.14f, 3.82f, Palette.STEEL_DARK)
+        b.box(g, 6.6f, 2.8f, 0.05f, -3.4f, 1.58f, 3.84f, Palette.GLASS_LIGHT, alpha = 0.22f, gloss = true)
+        b.box(g, 4.7f, 2.8f, 0.05f, 4.35f, 1.58f, 3.84f, Palette.GLASS_LIGHT, alpha = 0.22f, gloss = true)
+        // daun pintu kaca terbuka ke dalam + gagang
+        b.box(g, 1.75f, 2.95f, 0.07f, 2.35f, 1.55f, 3.05f, Palette.GLASS, ry = -68f, gloss = true, alpha = 0.55f)
+        b.box(g, 0.05f, 0.7f, 0.05f, 1.78f, 1.45f, 2.42f, Palette.CHROME)
+        // keset pintu + pot tanaman di samping pintu
+        b.box(g, 1.9f, 0.04f, 0.9f, 0.95f, 0.14f, 3.9f, col(0x7A4A21))
+        for (px in listOf(-0.55f, 2.45f)) {
+            b.cylinder(g, 0.26f, 0.42f, px, 0.33f, 4.15f, Palette.BRICK)
+            b.sphere(g, 0.34f, px, 0.78f, 4.15f, Palette.LEAF, sy = 0.85f)
+            b.sphere(g, 0.24f, px + 0.18f, 0.95f, 4.05f, Palette.LEAF_LIGHT, sy = 0.85f)
         }
-        b.box(g, 13.8f, 0.18f, 0.18f, 0f, 3.08f, 3.78f, Palette.STEEL_DARK)
-        b.box(g, 6.4f, 2.85f, 0.05f, -3.45f, 1.55f, 3.80f, Palette.GLASS_LIGHT, alpha = 0.28f, gloss = true)
-        b.box(g, 3.1f, 2.85f, 0.05f, 5.05f, 1.55f, 3.80f, Palette.GLASS_LIGHT, alpha = 0.28f, gloss = true)
-        // pintu terbuka di kanan-tengah
-        b.box(g, 1.5f, 2.85f, 0.07f, 2.45f, 1.55f, 4.25f, Palette.GLASS, ry = -52f, gloss = true)
-        b.box(g, 0.05f, 0.7f, 0.05f, 1.95f, 1.45f, 4.62f, Palette.CHROME)
         // lantai teras
         b.box(g, 15.4f, 0.12f, 3.4f, 0f, 0.06f, 5.3f, Palette.WHITE, tex = "floor_concrete.png")
 
@@ -182,17 +253,17 @@ object BangunanAsset {
                     Palette.WHITE, tex = "cement_bag.png", ry = (i - 1) * 4f + layer * 6f, texFit = true)
             }
         }
-        // kaleng cat berjejer
+        // kaleng cat berjejer di dalam toko (tidak menghalangi pintu)
         val paintColors = listOf(Palette.RED_TOOL, Palette.BLUE_LIFT, col(0xF2C230), col(0x3E7C4F), Palette.WHITE, Palette.ORANGE)
         for (i in 0 until 6) {
-            val px = 0.75f + i * 0.42f
-            b.cylinder(g, 0.16f, 0.34f, px, 0.29f, 5.85f, Palette.CHROME, gloss = true)
-            b.cylinder(g, 0.165f, 0.20f, px, 0.27f, 5.85f, paintColors[i], gloss = true)
-            b.cylinder(g, 0.16f, 0.04f, px, 0.48f, 5.85f, Palette.STEEL)
+            val px = 2.8f + i * 0.42f
+            b.cylinder(g, 0.16f, 0.34f, px, 0.29f, 2.9f, Palette.CHROME, gloss = true)
+            b.cylinder(g, 0.165f, 0.20f, px, 0.27f, 2.9f, paintColors[i], gloss = true)
+            b.cylinder(g, 0.16f, 0.04f, px, 0.48f, 2.9f, Palette.STEEL)
         }
         for (i in 0 until 3) {
-            b.cylinder(g, 0.16f, 0.34f, 1.15f + i * 0.42f, 0.66f, 5.85f, Palette.CHROME, gloss = true)
-            b.cylinder(g, 0.165f, 0.20f, 1.15f + i * 0.42f, 0.64f, 5.85f, paintColors[i + 2], gloss = true)
+            b.cylinder(g, 0.16f, 0.34f, 3.2f + i * 0.42f, 0.66f, 2.9f, Palette.CHROME, gloss = true)
+            b.cylinder(g, 0.165f, 0.20f, 3.2f + i * 0.42f, 0.64f, 2.9f, paintColors[i + 2], gloss = true)
         }
         // rak pipa PVC
         for (px in listOf(3.55f, 5.15f)) {
@@ -379,6 +450,33 @@ object BangunanAsset {
         b.box(g, 1.1f, 2.4f, 0.12f, 3.9f, 1.2f, 4.03f, Palette.BLACK)
         mergeInto(g, AlatBengkelAsset.tumpukanBan(b, 5), 5.6f, 4.8f, -8f)
         mergeInto(g, AlatBengkelAsset.drumOli(b, Palette.BLACK), -5.9f, 4.7f, 20f)
+        return g
+    }
+
+
+    /** Ruko dua lantai generik untuk blok kota baru (warna bervariasi). */
+    fun ruko(b: AssetBuilder, wall: Color, awning: Color): AssetGroup {
+        val g = AssetGroup()
+        b.box(g, 9f, 6.4f, 7f, 0f, 3.2f, 0f, wall)
+        b.box(g, 9.4f, 0.35f, 7.4f, 0f, 6.55f, 0f, Palette.STEEL_DARK)
+        b.box(g, 9.2f, 0.28f, 7.2f, 0f, 3.35f, 0f, Palette.WHITE)
+        // etalase + pintu lantai dasar
+        windowUnit(b, g, -2.4f, 1.55f, 3.53f, 3.8f, 2.3f)
+        b.box(g, 1.2f, 2.5f, 0.12f, 2.6f, 1.25f, 3.53f, Palette.GLASS, gloss = true)
+        b.box(g, 8.6f, 0.09f, 2.0f, 0f, 2.95f, 4.35f, awning, rx = 14f)
+        // jendela lantai atas + balkon kecil
+        for (wx in listOf(-2.8f, 0f, 2.8f)) {
+            windowUnit(b, g, wx, 4.9f, 3.53f, 1.6f, 1.5f)
+        }
+        b.box(g, 3.2f, 0.12f, 0.9f, 0f, 4.05f, 3.95f, Palette.CONCRETE)
+        for (i in 0 until 7) {
+            b.box(g, 0.05f, 0.55f, 0.05f, -1.5f + i * 0.5f, 4.38f, 4.35f, Palette.STEEL_DARK)
+        }
+        b.box(g, 3.2f, 0.06f, 0.06f, 0f, 4.68f, 4.35f, Palette.STEEL_DARK)
+        // papan nama polos berwarna + AC outdoor
+        b.box(g, 6.4f, 0.95f, 0.14f, 0f, 5.95f, 3.58f, awning, gloss = true)
+        b.box(g, 0.85f, 0.65f, 0.35f, 3.4f, 4.35f, 3.65f, Palette.WHITE)
+        b.cylinder(g, 0.24f, 0.06f, 3.4f, 4.35f, 3.85f, Palette.STEEL_DARK, rx = 90f, divisions = 16)
         return g
     }
 

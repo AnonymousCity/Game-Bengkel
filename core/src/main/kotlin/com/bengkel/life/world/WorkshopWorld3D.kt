@@ -20,6 +20,7 @@ import com.bengkel.life.world.assets.MobilType
 import com.bengkel.life.world.assets.MotorAsset
 import com.bengkel.life.world.assets.MotorType
 import com.bengkel.life.world.assets.Palette
+import com.bengkel.life.world.assets.AssetPart
 import com.bengkel.life.world.assets.WargaAsset
 import com.bengkel.life.world.assets.col
 import kotlin.math.abs
@@ -80,10 +81,16 @@ class WorkshopWorld3D(
 
     private lateinit var serviceCar: MobilResult
     private var statusBeacon: AssetGroup? = null
+    private var kasirGroup: AssetGroup? = null
+    private var pamanGroup: AssetGroup? = null
+    private var signGroup: AssetGroup? = null
+    private var signBukaPart: AssetPart? = null
+    private var signTutupPart: AssetPart? = null
+    private var workshopOpenVisual: Boolean = false
     private var beaconPulseTimer: Float = 0f
     private var elapsed: Float = 0f
 
-    var maxRenderDistanceSq: Float = 64f * 64f
+    var maxRenderDistanceSq: Float = 80f * 80f
 
     init {
         buildEnvironment()
@@ -92,6 +99,47 @@ class WorkshopWorld3D(
         buildVehicles()
         buildMotors()
         buildWarga()
+        buildKasirDanPapan()
+    }
+
+    /** Kasir di dalam toko, Paman Darma di halaman bengkel, papan BUKA/TUTUP. */
+    private fun buildKasirDanPapan() {
+        // Paman Darma menunggu di halaman depan bengkel (dialog pembuka).
+        // Berdiri menghadap titik spawn pemain; collider-nya target interaksi.
+        val paman = WargaAsset.create(assets, WargaAsset.pamanLook())
+        paman.place(1.7f, 0.06f, 4.9f, 18f)
+        pamanGroup = paman
+        dynamicGroups.add(paman)
+        addCollider(0.75f, 1.85f, 0.75f, 1.7f, 0.95f, 4.9f,
+            InteractableTarget("paman_darma", "Paman Darma", InteractableKind.PAMAN))
+
+        val kasir = WargaAsset.create(assets, WargaAsset.kasirLook())
+        kasir.place(3.4f, 0.12f, 26.25f, 180f)
+        kasirGroup = kasir
+        dynamicGroups.add(kasir)
+
+        val sign = AssetGroup()
+        assets.box(sign, 1.7f, 0.95f, 0.08f, 0f, 0f, -0.05f, Palette.STEEL_DARK)
+        signBukaPart = assets.box(sign, 1.55f, 0.80f, 0.05f, 0f, 0f, 0f,
+            Palette.WHITE, tex = "sign_buka.png", emissive = true, texFit = true)
+        signTutupPart = assets.box(sign, 1.55f, 0.80f, 0.05f, 0f, 0f, 0f,
+            Palette.WHITE, tex = "sign_tutup.png", emissive = true, texFit = true)
+        // rantai gantung ke balok fasad
+        for (sx in listOf(-0.65f, 0.65f)) {
+            assets.cylinder(sign, 0.02f, 0.55f, sx, 0.72f, -0.02f, Palette.STEEL_DARK, divisions = 8)
+        }
+        sign.place(2.9f, 2.35f, 10.42f)
+        signGroup = sign
+        dynamicGroups.add(sign)
+        setWorkshopOpenVisual(false)
+    }
+
+    /** Tampilkan papan BUKA atau TUTUP mengikuti status bengkel. */
+    fun setWorkshopOpenVisual(open: Boolean) {
+        workshopOpenVisual = open
+        signBukaPart?.scale?.set(if (open) 1f else 0.001f, if (open) 1f else 0.001f, 1f)
+        signTutupPart?.scale?.set(if (open) 0.001f else 1f, if (open) 0.001f else 1f, 1f)
+        signGroup?.update(0f, 0f, 0f)
     }
 
     // ------------------------------------------------------------------
@@ -126,20 +174,21 @@ class WorkshopWorld3D(
 
     private fun buildEnvironment() {
         val ground = AssetGroup()
-        // tanah rumput
-        assets.box(ground, 96f, 0.5f, 96f, 0f, -0.26f, 4f, Palette.GRASS)
+        // tanah rumput (kota diperbesar: batas x -52..52, z -40..48)
+        assets.box(ground, 150f, 0.5f, 150f, 0f, -0.26f, 4f, Palette.GRASS)
         // halaman depan bengkel (paving)
         assets.box(ground, 30f, 0.08f, 5.5f, 0f, 0.02f, 7.25f, Palette.CONCRETE, tex = "floor_concrete.png")
         // jalan raya
-        assets.box(ground, 96f, 0.08f, 8f, 0f, 0.02f, 14f, Palette.ASPHALT)
+        assets.box(ground, 150f, 0.10f, 8f, 0f, 0.05f, 14f, Palette.ASPHALT)
         // trotoar seberang (depan toko bangunan)
-        assets.box(ground, 96f, 0.16f, 1.9f, 0f, 0.08f, 18.95f, Palette.CURB)
-        assets.box(ground, 96f, 0.16f, 0.35f, 0f, 0.08f, 10.15f, Palette.CURB)
+        assets.box(ground, 150f, 0.16f, 1.9f, 0f, 0.08f, 18.95f, Palette.CURB)
+        assets.box(ground, 150f, 0.16f, 0.35f, 0f, 0.08f, 10.15f, Palette.CURB)
+        assets.box(ground, 150f, 0.14f, 1.6f, 0f, 0.07f, 9.1f, Palette.CURB)
         // marka tengah putus-putus
-        var mx = -46f
-        while (mx <= 46f) {
+        var mx = -72f
+        while (mx <= 72f) {
             if (abs(mx - 8f) > 3.2f) { // kosongkan area zebra cross
-                assets.box(ground, 2.2f, 0.02f, 0.18f, mx, 0.075f, 14f, Palette.YELLOW_LINE)
+                assets.box(ground, 2.2f, 0.02f, 0.18f, mx, 0.11f, 14f, Palette.YELLOW_LINE)
             }
             mx += 4.4f
         }
@@ -147,14 +196,31 @@ class WorkshopWorld3D(
         assets.box(ground, 6f, 0.08f, 8f, 11.5f, 0.02f, 22.5f, Palette.CONCRETE, tex = "floor_concrete.png")
         assets.box(ground, 12f, 0.08f, 2.6f, -19f, 0.02f, 8.9f, Palette.CONCRETE, tex = "floor_concrete.png")
         // garis tepi jalan
-        assets.box(ground, 96f, 0.02f, 0.16f, 0f, 0.075f, 10.55f, Palette.WHITE)
-        assets.box(ground, 96f, 0.02f, 0.16f, 0f, 0.075f, 17.45f, Palette.WHITE)
+        assets.box(ground, 150f, 0.02f, 0.16f, 0f, 0.11f, 10.55f, Palette.WHITE)
+        assets.box(ground, 150f, 0.02f, 0.16f, 0f, 0.11f, 17.45f, Palette.WHITE)
+        // jalan lingkungan utara (z=-25) & selatan (z=35) + trotoarnya
+        for (jz in listOf(-25f, 35f)) {
+            assets.box(ground, 104f, 0.09f, 5f, 0f, 0.045f, jz, Palette.ASPHALT)
+            assets.box(ground, 104f, 0.13f, 1.3f, 0f, 0.065f, jz - 3.15f, Palette.CURB)
+            assets.box(ground, 104f, 0.13f, 1.3f, 0f, 0.065f, jz + 3.15f, Palette.CURB)
+            var lx = -50f
+            while (lx <= 50f) {
+                assets.box(ground, 1.8f, 0.02f, 0.15f, lx, 0.10f, jz, Palette.WHITE)
+                lx += 4.4f
+            }
+        }
+        // jalan penghubung vertikal barat (x=-38) & timur (x=38)
+        for (jx in listOf(-38f, 38f)) {
+            assets.box(ground, 6f, 0.10f, 60f, jx, 0.045f, 5f, Palette.ASPHALT)
+            assets.box(ground, 1.3f, 0.13f, 60f, jx - 3.65f, 0.065f, 5f, Palette.CURB)
+            assets.box(ground, 1.3f, 0.13f, 60f, jx + 3.65f, 0.065f, 5f, Palette.CURB)
+        }
         // zebra cross
         for (i in 0 until 6) {
-            assets.box(ground, 2.6f, 0.02f, 0.62f, 8f, 0.075f, 10.9f + i * 1.28f, Palette.WHITE)
+            assets.box(ground, 2.6f, 0.02f, 0.62f, 8f, 0.11f, 10.9f + i * 1.28f, Palette.WHITE)
         }
         addStatic(ground, 0f, 0f, 0f)
-        addCollider(96f, 0.5f, 96f, 0f, -0.26f, 4f)
+        addCollider(150f, 0.5f, 150f, 0f, -0.26f, 4f)
 
         // Bengkel utama
         addStatic(BangunanAsset.bengkelUtama(assets), 0f, 0f, 0f)
@@ -164,12 +230,32 @@ class WorkshopWorld3D(
         addCollider(5.2f, 3.2f, 0.5f, -8.7f, 1.6f, 10f) // rolling door kiri
         addCollider(5.2f, 3.2f, 0.5f, 8.7f, 1.6f, 10f)  // rolling door kanan
 
-        // Toko bangunan di seberang jalan (menghadap bengkel)
+        // Toko bangunan di seberang jalan (menghadap bengkel).
+        // Interior bisa dimasuki: collider mengikuti dinding, pintu di
+        // dunia x -1,9..0 pada dinding depan z=23,45.
         addStatic(BangunanAsset.tokoBangunan(assets), 0f, 0f, 27f, 180f)
-        addCollider(15f, 4.8f, 7.5f, 0f, 2.4f, 27f)
-        addCollider(3.4f, 1.1f, 1.4f, -5.2f, 0.55f, 21.4f) // palet bata
-        addCollider(2.8f, 0.9f, 1.2f, -1.4f, 0.45f, 21.25f) // karung semen
-        addCollider(2.4f, 1.3f, 1.2f, 4.35f, 0.65f, 21.25f) // rak pipa
+        addCollider(15f, 4.8f, 0.5f, 0f, 2.4f, 30.55f)          // dinding belakang
+        addCollider(0.5f, 4.8f, 7.5f, -7.3f, 2.4f, 27f)        // dinding samping
+        addCollider(0.5f, 4.8f, 7.5f, 7.3f, 2.4f, 27f)
+        addCollider(7.5f, 4.8f, 0.5f, 3.75f, 2.4f, 23.45f)     // depan kiri pintu
+        addCollider(5.6f, 4.8f, 0.5f, -4.7f, 2.4f, 23.45f)     // depan kanan pintu
+        // rak interior & gondola & dus
+        for (rx in listOf(4.6f, 1.4f, -1.8f, -5.0f)) {
+            addCollider(2.9f, 2.5f, 0.65f, rx, 1.25f, 30.05f)
+        }
+        addCollider(0.65f, 2.5f, 2.9f, 6.85f, 1.25f, 27.6f)
+        addCollider(0.65f, 2.5f, 2.9f, -6.85f, 1.25f, 27.6f)
+        addCollider(2.9f, 2.5f, 0.65f, -3.6f, 1.25f, 26.4f)    // gondola tengah
+        addCollider(1.8f, 1.3f, 0.9f, 5.45f, 0.65f, 24.4f)     // tumpukan dus
+        // meja kasir = target interaksi toko
+        addCollider(2.7f, 1.25f, 0.95f, 3.4f, 0.65f, 25.45f,
+            InteractableTarget("toko_kasir", "Kasir Toko Bangunan", InteractableKind.SHOP_CASHIER))
+        // collider teras mengikuti posisi visual (toko diputar 180 derajat,
+        // jadi x lokal terbalik di dunia) dan tidak menutup jalur pintu
+        addCollider(3.4f, 1.1f, 1.4f, 5.2f, 0.55f, 21.4f) // palet bata
+        addCollider(2.8f, 0.9f, 1.2f, 1.35f, 0.45f, 21.25f) // karung semen
+        addCollider(2.4f, 1.3f, 1.2f, -4.35f, 0.65f, 21.25f) // rak pipa
+        addCollider(2.4f, 0.6f, 0.55f, -3.85f, 0.3f, 24.1f) // kaleng cat di dalam toko
 
         // Bangunan tetangga sesuai lokasi kota
         addStatic(BangunanAsset.tokoSukuCadang(assets), -19f, 0f, 4f, 0f)
@@ -182,6 +268,36 @@ class WorkshopWorld3D(
         addStatic(BangunanAsset.bengkelPesaing(assets), 21f, 0f, -17f, -38f)
         addCollider(11f, 4.4f, 8.5f, 21f, 2.2f, -17f)
 
+        // ---- Blok kota baru: perumahan utara, ruko selatan, sisi barat/timur ----
+        // Rumah-rumah di utara jalan lingkungan (menghadap selatan/jalan z=-25)
+        for ((hx, hyaw) in listOf(-46f to 0f, -28f to 0f, 28f to 0f, 46f to 0f)) {
+            addStatic(BangunanAsset.rumah(assets), hx, 0f, -33f, hyaw)
+            addCollider(9.5f, 3.6f, 9.2f, hx, 1.8f, -32.4f)
+        }
+        // Ruko di selatan jalan lingkungan (menghadap utara/jalan z=35)
+        val rukoSelatan = listOf(
+            Triple(-44f, col(0xE8DCC8), col(0xC0392B)), Triple(-24f, col(0xD6E4EC), col(0x1F5FA8)),
+            Triple(24f, col(0xF2E3C9), col(0x1E7A46)), Triple(44f, col(0xEAD6E8), col(0x7A3B8F))
+        )
+        for ((rx, wall, awn) in rukoSelatan) {
+            addStatic(BangunanAsset.ruko(assets, wall, awn), rx, 0f, 42.5f, 180f)
+            addCollider(9f, 6.4f, 7f, rx, 3.2f, 42.5f)
+        }
+        // Ruko di sisi barat & timur jalan utama (menghadap jalan)
+        addStatic(BangunanAsset.ruko(assets, col(0xE4EBD8), col(0xE86A17)), -46f, 0f, -12f, 90f)
+        addCollider(7f, 6.4f, 9f, -46f, 3.2f, -12f)
+        addStatic(BangunanAsset.ruko(assets, col(0xDDE3EA), col(0x14532D)), 46f, 0f, -12f, -90f)
+        addCollider(7f, 6.4f, 9f, 46f, 3.2f, -12f)
+        addStatic(BangunanAsset.rumah(assets), -46f, 0f, 27f, 90f)
+        addCollider(8f, 3.6f, 9.5f, -46f, 1.8f, 27f)
+        addStatic(BangunanAsset.rumah(assets), 46f, 0f, 27f, -90f)
+        addCollider(8f, 3.6f, 9.5f, 46f, 1.8f, 27f)
+        // Warung/ruko kecil di utara jalan utama, timur & barat jauh
+        addStatic(BangunanAsset.ruko(assets, col(0xF2E8CF), col(0xB85C1E)), -44f, 0f, 4f, 0f)
+        addCollider(9f, 6.4f, 7f, -44f, 3.2f, 4f)
+        addStatic(BangunanAsset.ruko(assets, col(0xE8DCC8), col(0x2E6DA4)), 44f, 0f, 4f, 0f)
+        addCollider(9f, 6.4f, 7f, 44f, 3.2f, 4f)
+
         // Pohon, lampu jalan, semak
         // Semua pohon di trotoar/rumput, TIDAK ada yang di aspal (jalan z 10..18)
         val treeSpots = listOf(
@@ -190,7 +306,13 @@ class WorkshopWorld3D(
             Triple(-26f, 8.6f, 1.2f), Triple(27f, 8.6f, 1.15f),
             Triple(-14f, -13f, 1.0f), Triple(14.5f, -12.5f, 1.05f),
             Triple(-30f, -2f, 1.1f), Triple(30f, -4f, 1.05f),
-            Triple(-29f, 25f, 1.15f), Triple(29f, 25f, 1.0f)
+            Triple(-29f, 25f, 1.15f), Triple(29f, 25f, 1.0f),
+            Triple(-36f, 8.9f, 1.05f), Triple(36f, 8.9f, 1.1f),
+            Triple(-36f, 19.55f, 1.0f), Triple(36f, 19.55f, 1.15f),
+            Triple(-48f, 19.55f, 1.05f), Triple(48f, 8.9f, 1.0f),
+            Triple(-20f, -21.8f, 1.1f), Triple(20f, -21.8f, 1.0f),
+            Triple(-14f, 31.8f, 1.05f), Triple(14f, 31.8f, 1.1f),
+            Triple(-34f, -33f, 1.15f), Triple(34f, 42f, 1.05f)
         )
         for ((tx, tz, ts) in treeSpots) {
             addStatic(BangunanAsset.pohon(assets, ts), tx, 0f, tz, tx * 7f)
@@ -198,7 +320,11 @@ class WorkshopWorld3D(
         }
         for ((lx, lz, lyaw) in listOf(
             Triple(-9f, 9.55f, 0f), Triple(13f, 9.55f, 0f),
-            Triple(-13f, 18.45f, 180f), Triple(12.5f, 18.45f, 180f)
+            Triple(-13f, 18.45f, 180f), Triple(12.5f, 18.45f, 180f),
+            Triple(-30f, 9.55f, 0f), Triple(30f, 9.55f, 0f),
+            Triple(-44f, 18.45f, 180f), Triple(44f, 18.45f, 180f),
+            Triple(-24f, -21.9f, 180f), Triple(24f, -21.9f, 180f),
+            Triple(-30f, 31.9f, 0f), Triple(30f, 31.9f, 0f)
         )) {
             addStatic(BangunanAsset.lampuJalan(assets), lx, 0f, lz, lyaw)
             addCollider(0.35f, 3f, 0.35f, lx, 1.5f, lz)
@@ -217,8 +343,8 @@ class WorkshopWorld3D(
             assets.sphere(sky, 2.2f * cs, cx + 3.4f * cs, cy + 0.5f, cz, Palette.WHITE, sx = 1.5f, sy = 0.45f, emissive = true)
             assets.sphere(sky, 1.9f * cs, cx - 3.2f * cs, cy + 0.3f, cz + 0.6f, Palette.WHITE, sx = 1.4f, sy = 0.42f, emissive = true)
         }
-        assets.sphere(sky, 26f, -38f, -6f, -52f, Palette.GRASS_DARK, sy = 0.34f)
-        assets.sphere(sky, 30f, 34f, -7f, -56f, col(0x46683C), sy = 0.32f)
+        assets.sphere(sky, 34f, -52f, -8f, -72f, Palette.GRASS_DARK, sy = 0.34f)
+        assets.sphere(sky, 38f, 48f, -9f, -76f, col(0x46683C), sy = 0.32f)
         addStatic(sky, 0f, 0f, 0f)
     }
 
@@ -311,12 +437,12 @@ class WorkshopWorld3D(
         val bgColors = listOf(col(0xB8A88F), col(0x9AA7B4), col(0xC4B49A), col(0xA89BB0), col(0xB0B8A8))
         val bgSpots = listOf(
             // x, z, yaw, lebar, tinggi
-            listOf(-24f, -36f, 0f, 11f, 13f), listOf(-6f, -38f, 0f, 13f, 17f),
-            listOf(14f, -36f, 0f, 10f, 11f), listOf(28f, -34f, 0f, 9f, 15f),
-            listOf(-20f, 44f, 180f, 12f, 14f), listOf(2f, 46f, 180f, 14f, 18f),
-            listOf(24f, 44f, 180f, 10f, 12f),
-            listOf(-43f, -12f, 90f, 11f, 14f), listOf(-44f, 26f, 90f, 10f, 11f),
-            listOf(43f, -14f, -90f, 12f, 16f), listOf(44f, 28f, -90f, 10f, 12f)
+            listOf(-34f, -50f, 0f, 11f, 13f), listOf(-8f, -52f, 0f, 13f, 17f),
+            listOf(18f, -50f, 0f, 10f, 11f), listOf(40f, -48f, 0f, 9f, 15f),
+            listOf(-30f, 58f, 180f, 12f, 14f), listOf(2f, 60f, 180f, 14f, 18f),
+            listOf(34f, 58f, 180f, 10f, 12f),
+            listOf(-62f, -16f, 90f, 11f, 14f), listOf(-63f, 30f, 90f, 10f, 11f),
+            listOf(62f, -18f, -90f, 12f, 16f), listOf(63f, 32f, -90f, 10f, 12f)
         )
         bgSpots.forEachIndexed { i, spot ->
             addStatic(
@@ -325,8 +451,8 @@ class WorkshopWorld3D(
             )
         }
         for ((tx, tz) in listOf(
-            -38f to -24f, -38f to 2f, 38f to -22f, 38f to 4f,
-            -28f to 40f, 16f to 41f, -14f to -33f, 22f to -32f
+            -57f to -30f, -57f to 6f, 57f to -28f, 57f to 8f,
+            -40f to 54f, 22f to 55f, -20f to -46f, 30f to -45f
         )) {
             addStatic(BangunanAsset.pohon(assets, 1.35f), tx, 0f, tz, tx * 5f)
         }
@@ -422,7 +548,9 @@ class WorkshopWorld3D(
             Triple(MobilType.MPV, col(0xE8E8E8), Triple(-26f, 12.15f, 1f)),
             Triple(MobilType.HATCHBACK, col(0xF2C230), Triple(14f, 12.15f, 1f)),
             Triple(MobilType.SEDAN, col(0x5B2C6F), Triple(30f, 15.85f, -1f)),
-            Triple(MobilType.PICKUP, col(0xB85C1E), Triple(-8f, 15.85f, -1f))
+            Triple(MobilType.PICKUP, col(0xB85C1E), Triple(-8f, 15.85f, -1f)),
+            Triple(MobilType.SEDAN, col(0x2E7FB8), Triple(-52f, 12.15f, 1f)),
+            Triple(MobilType.HATCHBACK, col(0xE86A9A), Triple(52f, 15.85f, -1f))
         )
         for ((index, spec) in trafficSpecs.withIndex()) {
             val (type, color, lane) = spec
@@ -451,7 +579,8 @@ class WorkshopWorld3D(
             listOf(MotorType.MATIC, col(0xC0392B), -18f, 10.85f, 1f, 0, false),
             listOf(MotorType.BEBEK, col(0x1F5FA8), 22f, 10.85f, 1f, 1, false),
             listOf(MotorType.MATIC, col(0x22262B), 6f, 17.15f, -1f, 2, true),
-            listOf(MotorType.MATIC, col(0xE8E8E8), -34f, 17.15f, -1f, 3, false)
+            listOf(MotorType.MATIC, col(0xE8E8E8), -44f, 17.15f, -1f, 3, false),
+            listOf(MotorType.BEBEK, col(0x2E7D4F), 44f, 10.85f, 1f, 4, false)
         )
         for ((index, spec) in trafficSpecs.withIndex()) {
             val type = spec[0] as MotorType
@@ -503,20 +632,27 @@ class WorkshopWorld3D(
         }
 
         // Trotoar depan bengkel & seberang toko bangunan
-        walker(0, Vector3(-14f, 0.06f, 9.35f), Vector3(14f, 0.06f, 9.35f), 1.25f, 0.25f)
-        walker(3, Vector3(15f, 0.16f, 18.9f), Vector3(-15f, 0.16f, 18.9f), 1.1f, 0.55f)
+        walker(0, Vector3(-30f, 0.14f, 9.1f), Vector3(30f, 0.14f, 9.1f), 1.25f, 0.25f)
+        walker(3, Vector3(32f, 0.16f, 18.9f), Vector3(-32f, 0.16f, 18.9f), 1.1f, 0.55f)
         // Ibu belanja di teras toko bangunan
         walker(4, Vector3(-6f, 0.12f, 20.35f), Vector3(6f, 0.12f, 20.35f), 0.7f, 0.4f)
         // Mekanik mondar-mandir di dalam bengkel
         walker(5, Vector3(2.9f, 0.10f, 2.8f), Vector3(2.9f, 0.10f, -5.6f), 1.0f, 0.15f)
         // Anak sekolah di trotoar seberang
-        walker(6, Vector3(-17f, 0.16f, 18.9f), Vector3(-3f, 0.16f, 18.9f), 1.55f, 0.7f, scale = 0.74f)
+        walker(6, Vector3(-17f, 0.16f, 18.9f), Vector3(-3f, 0.16f, 18.9f), 1.55f, 0.7f) // anak sudah berproporsi anak di WargaAsset v5
         // Bapak peci jalan ke arah SPBU
         walker(2, Vector3(13f, 0.06f, 9.35f), Vector3(23.5f, 0.06f, 9.35f), 0.95f, 0.3f)
         // Pemuda menyeberang zebra cross
         walker(1, Vector3(8f, 0.10f, 18.6f), Vector3(8f, 0.06f, 9.6f), 1.35f, 0.1f)
-        // Pelanggan menunggu di samping mobil servis (hampir diam)
-        walker(7, Vector3(3.1f, 0.10f, 0.9f), Vector3(3.1f, 0.10f, 1.15f), 0.12f, 0f)
+        // Warga jalan di trotoar depan bengkel (bukan pelanggan: awal game
+        // bengkel tutup dan belum ada pelanggan)
+        walker(7, Vector3(5.5f, 0.14f, 9.1f), Vector3(10.5f, 0.14f, 9.1f), 0.85f, 0.3f)
+        // Warga blok baru: trotoar jalan lingkungan utara & selatan,
+        // jalan penghubung timur, dan depan ruko selatan
+        walker(8, Vector3(-44f, 0.13f, -21.85f), Vector3(44f, 0.13f, -21.85f), 1.15f, 0.35f)
+        walker(9, Vector3(40f, 0.13f, 38.15f), Vector3(-40f, 0.13f, 38.15f), 1.05f, 0.6f)
+        walker(10, Vector3(41.65f, 0.13f, -20f), Vector3(41.65f, 0.13f, 30f), 1.2f, 0.45f)
+        walker(11, Vector3(-41.65f, 0.13f, 28f), Vector3(-41.65f, 0.13f, -18f), 0.95f, 0.2f)
     }
 
     // ------------------------------------------------------------------
@@ -551,6 +687,10 @@ class WorkshopWorld3D(
                 ?.set(ColorAttribute.createDiffuse(beaconColor))
         }
 
+        // Kasir & Paman bergoyang halus (idle, tidak berjalan)
+        kasirGroup?.update(elapsed * 0.55f, 0.10f, 0f)
+        pamanGroup?.update(elapsed * 0.45f, 0.08f, 0f)
+
         // Warga berjalan bolak-balik di jalurnya
         for (walker in wargaWalkers) {
             val length = walker.from.dst(walker.to).coerceAtLeast(0.01f)
@@ -579,7 +719,7 @@ class WorkshopWorld3D(
                 if (other.direction != vehicle.direction) continue
                 if (abs(other.z - vehicle.z) > 0.6f) continue
                 var gap = (other.x - vehicle.x) * vehicle.direction
-                if (gap < -46f) gap += 92f
+                if (gap < -72f) gap += 144f
                 if (gap in 0.1f..9f) {
                     targetSpeed = minOf(targetSpeed, other.speed * (gap / 9f).coerceIn(0.15f, 1f))
                 }
@@ -598,11 +738,11 @@ class WorkshopWorld3D(
             // akselerasi/rem halus
             vehicle.speed += (targetSpeed - vehicle.speed).coerceIn(-9f * clamped, 3.5f * clamped)
             vehicle.x += vehicle.direction * vehicle.speed * clamped
-            if (vehicle.x > 46f) vehicle.x = -46f
-            if (vehicle.x < -46f) vehicle.x = 46f
+            if (vehicle.x > 72f) vehicle.x = -72f
+            if (vehicle.x < -72f) vehicle.x = 72f
             vehicle.wheelSpinDeg = (vehicle.wheelSpinDeg +
                 vehicle.direction * vehicle.speed * clamped / vehicle.wheelRadius * 57.2958f) % 360f
-            vehicle.group.position.set(vehicle.x, 0.06f, vehicle.z)
+            vehicle.group.position.set(vehicle.x, 0.10f, vehicle.z)
             vehicle.group.yawDeg = if (vehicle.direction > 0) 90f else -90f
             vehicle.group.update(elapsed, 0f, vehicle.wheelSpinDeg)
         }
@@ -622,9 +762,13 @@ class WorkshopWorld3D(
                 modelBatch.render(item.instance, environment)
             }
         }
-        // Aset bergerak (warga, lalu lintas, beacon) selalu digambar
+        // Aset bergerak (warga, lalu lintas, beacon): culling jarak +
+        // frustum. Tanpa frustum, ~2.000 part NPC/kendaraan di belakang
+        // kamera tetap jadi draw call tiap frame di HP kelas bawah.
         for (group in dynamicGroups) {
-            if (camPos.dst2(group.position) <= maxRenderDistanceSq) {
+            if (camPos.dst2(group.position) <= maxRenderDistanceSq &&
+                camera.frustum.sphereInFrustum(group.position, group.boundingRadius)
+            ) {
                 group.render(modelBatch, environment)
             }
         }

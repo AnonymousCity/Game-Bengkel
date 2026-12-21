@@ -172,64 +172,121 @@ object MotorAsset {
         seatZ: Float, isPassenger: Boolean
     ) {
         val hipY = 0.98f
-        val lean = if (isPassenger) 4f else 13f
-        // pinggul & torso jaket condong ke depan
-        b.sphere(g, 0.19f, 0f, hipY, seatZ, look.pants, sx = 1.05f, sy = 0.75f, sz = 0.85f)
-        b.capsule(g, 0.20f, 0.52f, 0f, hipY + 0.34f, seatZ + 0.07f, look.jacket,
-            rx = lean, sx = 1.12f, sz = 0.78f)
-        // garis reflektif jaket
-        b.box(g, 0.34f, 0.05f, 0.03f, 0f, hipY + 0.30f, seatZ - 0.115f, col(0xC8D64A), rx = lean, emissive = true)
-        if (look.backpack) {
-            b.box(g, 0.36f, 0.46f, 0.18f, 0f, hipY + 0.38f, seatZ - 0.24f, Palette.NAVY, rx = lean)
-            b.box(g, 0.28f, 0.20f, 0.05f, 0f, hipY + 0.28f, seatZ - 0.34f, Palette.ORANGE, rx = lean)
-        }
-        // kepala + helm + visor
-        val headY = hipY + 0.78f
-        val headZ = seatZ + 0.16f
-        b.sphere(g, 0.145f, 0f, headY, headZ, look.skin, sx = 0.92f, sy = 1.05f)
-        b.sphere(g, 0.175f, 0f, headY + 0.035f, headZ - 0.02f, look.helmet, sx = 0.98f, sy = 1.02f, sz = 1.08f, gloss = true)
-        b.box(g, 0.20f, 0.045f, 0.30f, 0f, headY + 0.155f, headZ - 0.02f, Palette.WHITE, gloss = true) // strip helm
-        // visor gelap di depan wajah
-        b.sphere(g, 0.155f, 0f, headY + 0.01f, headZ + 0.055f, Palette.GLASS, sx = 0.88f, sy = 0.72f, sz = 0.82f, gloss = true)
-        b.box(g, 0.24f, 0.07f, 0.16f, 0f, headY - 0.115f, headZ + 0.06f, look.helmet, gloss = true) // dagu helm
-
-        // lengan: bahu -> siku -> grip setang (penumpang pegang behel/pinggang)
+        val lean = if (isPassenger) 4f else 12f
+        val fabric = "fabric_weave.png"
+        fun lp(y: Float, rx: Float, rz: Float, z: Float = 0f) = LathePoint(y, rx, rz, z)
+        // pelvis + torso jaket berprofil manusia realistis, condong ke depan
+        b.lathe(g, listOf(
+            lp(hipY - 0.10f, 0.135f, 0.112f, seatZ),
+            lp(hipY - 0.01f, 0.152f, 0.126f, seatZ),
+            lp(hipY + 0.07f, 0.146f, 0.120f, seatZ + 0.015f)
+        ), 0f, 0f, 0f, look.pants, segments = 18, tex = fabric)
+        b.lathe(g, listOf(
+            lp(hipY + 0.02f, 0.150f, 0.118f, seatZ + 0.020f),
+            lp(hipY + 0.18f, 0.158f, 0.122f, seatZ + 0.055f),
+            lp(hipY + 0.36f, 0.176f, 0.132f, seatZ + 0.095f),
+            lp(hipY + 0.50f, 0.175f, 0.126f, seatZ + 0.125f),
+            lp(hipY + 0.56f, 0.140f, 0.102f, seatZ + 0.145f),
+            lp(hipY + 0.62f, 0.070f, 0.060f, seatZ + 0.155f)
+        ), 0f, 0f, 0f, look.jacket, segments = 20, tex = fabric)
         for (side in listOf(-1f, 1f)) {
-            val shoulder = Vector3(side * 0.24f, hipY + 0.52f, seatZ + 0.12f)
+            b.sphere(g, 0.058f, side * 0.195f, hipY + 0.50f, seatZ + 0.135f, look.jacket,
+                sx = 1.15f, sy = 0.85f, segW = 14, segH = 10)
+        }
+        // garis reflektif belakang + ritsleting + kerah
+        b.capsule(g, 0.016f, 0.24f, 0f, hipY + 0.34f, seatZ - 0.075f, col(0xB9C25E),
+            rx = lean, rz = 90f)
+        b.capsule(g, 0.012f, 0.36f, 0f, hipY + 0.36f, seatZ + 0.215f, Palette.STEEL_DARK, rx = lean)
+        b.cylinder(g, 0.062f, 0.055f, 0f, hipY + 0.615f, seatZ + 0.155f, look.jacket,
+            rx = lean, sz = 0.9f, divisions = 14)
+        if (look.backpack) {
+            b.lathe(g, listOf(
+                lp(hipY + 0.16f, 0.118f, 0.062f, seatZ - 0.150f),
+                lp(hipY + 0.36f, 0.128f, 0.070f, seatZ - 0.165f),
+                lp(hipY + 0.54f, 0.108f, 0.058f, seatZ - 0.145f)
+            ), 0f, 0f, 0f, col(0x3E4A56), segments = 16, tex = fabric)
+        }
+        // kepala proporsi dewasa + wajah halus + helm
+        val headY = hipY + 0.80f
+        val headZ = seatZ + 0.185f
+        b.cylinder(g, 0.046f, 0.13f, 0f, headY - 0.155f, headZ - 0.015f, look.skin, divisions = 12)
+        b.lathe(g, listOf(
+            lp(headY - 0.115f, 0.044f, 0.054f, headZ + 0.010f),
+            lp(headY - 0.082f, 0.065f, 0.076f, headZ + 0.006f),
+            lp(headY - 0.040f, 0.078f, 0.089f, headZ),
+            lp(headY + 0.012f, 0.082f, 0.092f, headZ),
+            lp(headY + 0.058f, 0.079f, 0.089f, headZ - 0.003f),
+            lp(headY + 0.096f, 0.064f, 0.074f, headZ - 0.007f),
+            lp(headY + 0.122f, 0.032f, 0.040f, headZ - 0.009f),
+            lp(headY + 0.130f, 0.004f, 0.004f, headZ - 0.009f)
+        ), 0f, 0f, 0f, look.skin, segments = 20)
+        for (side in listOf(-1f, 1f)) {
+            b.sphere(g, 0.0135f, side * 0.031f, headY + 0.018f, headZ + 0.084f, Palette.WHITE,
+                sx = 1.25f, sy = 0.72f, sz = 0.42f, segW = 12, segH = 8)
+            b.sphere(g, 0.0072f, side * 0.031f, headY + 0.018f, headZ + 0.091f, col(0x2A1A10),
+                sz = 0.42f, segW = 10, segH = 8)
+            b.capsule(g, 0.0038f, 0.026f, side * 0.032f, headY + 0.045f, headZ + 0.086f,
+                col(0x2A201A), rz = 90f + side * -7f)
+        }
+        b.sphere(g, 0.011f, 0f, headY - 0.032f, headZ + 0.094f, look.skin,
+            sx = 1.05f, sy = 0.82f, sz = 0.9f, segW = 12, segH = 8)
+        b.capsule(g, 0.004f, 0.020f, 0f, headY - 0.068f, headZ + 0.074f, col(0x96604F), rz = 90f)
+        // helm mengikuti kepala, visor bening di depan wajah
+        b.lathe(g, listOf(
+            lp(headY - 0.010f, 0.096f, 0.106f, headZ - 0.012f),
+            lp(headY + 0.055f, 0.098f, 0.108f, headZ - 0.014f),
+            lp(headY + 0.115f, 0.078f, 0.088f, headZ - 0.016f),
+            lp(headY + 0.152f, 0.038f, 0.046f, headZ - 0.016f),
+            lp(headY + 0.160f, 0.004f, 0.004f, headZ - 0.016f)
+        ), 0f, 0f, 0f, look.helmet, segments = 20, gloss = true)
+        b.sphere(g, 0.082f, 0f, headY + 0.018f, headZ + 0.038f, Palette.GLASS_LIGHT,
+            sx = 0.92f, sy = 0.72f, sz = 0.78f, gloss = true, alpha = 0.38f, segW = 16, segH = 12)
+        b.sphere(g, 0.072f, 0f, headY - 0.108f, headZ + 0.045f, look.helmet,
+            sx = 1.02f, sy = 0.48f, sz = 0.82f, gloss = true, segW = 16, segH = 10)
+
+        // lengan ramping natural: bahu -> siku -> grip setang / behel
+        for (side in listOf(-1f, 1f)) {
+            val shoulder = Vector3(side * 0.205f, hipY + 0.50f, seatZ + 0.135f)
             val elbow: Vector3
             val hand: Vector3
             if (isPassenger) {
-                elbow = Vector3(side * 0.32f, hipY + 0.22f, seatZ + 0.02f)
-                hand = Vector3(side * 0.17f, 0.90f, -0.96f)
+                elbow = Vector3(side * 0.255f, hipY + 0.22f, seatZ + 0.02f)
+                hand = Vector3(side * 0.16f, 0.90f, -0.96f)
             } else {
-                elbow = Vector3(side * 0.34f, hipY + 0.18f, seatZ + 0.34f)
+                elbow = Vector3(side * 0.275f, hipY + 0.18f, seatZ + 0.34f)
                 hand = Vector3(side * 0.29f, 1.09f, 0.41f)
             }
-            b.tube(g, shoulder, elbow, 0.068f, look.jacket)
-            b.tube(g, elbow, hand, 0.055f, look.jacket)
-            b.sphere(g, 0.058f, hand.x, hand.y, hand.z, look.skin)
+            b.tube(g, shoulder, elbow, 0.052f, look.jacket)
+            b.sphere(g, 0.048f, elbow.x, elbow.y, elbow.z, look.jacket, segW = 12, segH = 10)
+            b.tube(g, elbow, hand, 0.042f, look.jacket)
+            b.sphere(g, 0.045f, hand.x, hand.y, hand.z, col(0x2A2A2C),
+                sx = 0.85f, sy = 1.15f, segW = 12, segH = 10)
         }
 
-        // kaki: paha ke depan, betis turun ke pijakan
+        // kaki ramping: paha ke depan, lutut, betis ke pijakan, sepatu
         for (side in listOf(-1f, 1f)) {
-            val hip = Vector3(side * 0.14f, hipY - 0.04f, seatZ + 0.05f)
-            val knee = Vector3(side * 0.24f, 0.72f, seatZ + 0.42f)
+            val hip = Vector3(side * 0.095f, hipY - 0.03f, seatZ + 0.04f)
+            val knee = Vector3(side * 0.185f, 0.72f, seatZ + 0.42f)
             val foot = if (isPassenger) {
-                Vector3(side * 0.27f, 0.46f, seatZ + 0.18f)
+                Vector3(side * 0.24f, 0.46f, seatZ + 0.18f)
             } else {
-                Vector3(side * 0.21f, 0.36f, 0.16f)
+                Vector3(side * 0.20f, 0.36f, 0.16f)
             }
-            b.tube(g, hip, knee, 0.085f, look.pants)
-            b.tube(g, knee, foot, 0.065f, look.pants)
-            b.box(g, 0.11f, 0.08f, 0.27f, foot.x, foot.y - 0.02f, foot.z + 0.05f, Palette.BLACK)
+            b.tube(g, hip, knee, 0.070f, look.pants)
+            b.sphere(g, 0.060f, knee.x, knee.y, knee.z, look.pants, segW = 12, segH = 10)
+            b.tube(g, knee, foot, 0.050f, look.pants)
+            b.sphere(g, 0.070f, foot.x, foot.y - 0.015f, foot.z + 0.05f, col(0x33302E),
+                sx = 0.62f, sy = 0.42f, sz = 1.85f, segW = 14, segH = 10)
+            b.sphere(g, 0.071f, foot.x, foot.y - 0.045f, foot.z + 0.05f, col(0x1E1C1A),
+                sx = 0.64f, sy = 0.20f, sz = 1.90f, segW = 14, segH = 8)
         }
     }
 
     fun riderPresets(): List<PengendaraLook> = listOf(
-        PengendaraLook(col(0xC68863), col(0x1F3A5F), col(0x2C3E50), col(0xC0392B)),
-        PengendaraLook(col(0xA96B45), col(0x2E7D4F), col(0x333A45), col(0xF2C230), backpack = true),
-        PengendaraLook(col(0xD9A077), col(0xE86A17), col(0x2B3A4A), col(0x22262B)),
-        PengendaraLook(col(0xB87A52), col(0x7FB069), col(0x4A6741), col(0xE8B4C8)),
-        PengendaraLook(col(0x9C6644), col(0x5B2C6F), col(0x22262B), col(0x2E6DA4), backpack = true)
+        PengendaraLook(col(0xB9825E), col(0x44546A), col(0x33373B), col(0x8C4A42)),
+        PengendaraLook(col(0x9A6A48), col(0x556B5A), col(0x33373B), col(0xB98A3E), backpack = true),
+        PengendaraLook(col(0xC08A64), col(0x8C5A3A), col(0x39434E), col(0x2E3238)),
+        PengendaraLook(col(0xA97652), col(0x7D8B6A), col(0x59614F), col(0xB98A8E)),
+        PengendaraLook(col(0x8F5F3E), col(0x5A4A5E), col(0x2E3238), col(0x4E6272), backpack = true)
     )
 }

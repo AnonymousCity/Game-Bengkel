@@ -6,10 +6,10 @@ enum class WorkshopUpgradeType(
     val speedBonusRatio: Float,
     val minWorkshopLevel: Int
 ) {
-    KOMPRESOR_PRO("Kompresor Angin Pro", 350_000, 0.20f, 1),
-    DONGKRAK_HIDROLIK("Dongkrak Hidrolik", 550_000, 0.25f, 1),
-    ALAT_CAT_POLES("Spray Gun & Poles", 800_000, 0.30f, 2),
-    SCANNER_INJEKSI("Scanner Diagnostik Mesin", 1_200_000, 0.35f, 3)
+    KOMPRESOR_PRO("Kompresor Angin Pro", 2_500, 0.20f, 1),
+    DONGKRAK_HIDROLIK("Dongkrak Hidrolik", 4_000, 0.25f, 1),
+    ALAT_CAT_POLES("Spray Gun & Poles", 6_000, 0.30f, 2),
+    SCANNER_INJEKSI("Scanner Diagnostik Mesin", 9_000, 0.35f, 3)
 }
 
 class ProgressionSystem {
@@ -31,7 +31,7 @@ class ProgressionSystem {
         get() = mechanicLevel * 120
 
     val workshopUpgradeCost: Int
-        get() = workshopLevel * 900_000
+        get() = workshopLevel * 6_000
 
     fun addXp(amount: Int): Boolean {
         if (amount <= 0) return false

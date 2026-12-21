@@ -79,11 +79,14 @@ class FirstPersonController(
             if (prevX != null && prevY != null) {
                 val dx = screenX.toFloat() - prevX
                 val dy = screenY.toFloat() - prevY
-                yaw -= dx * lookSensitivity
+                // Natural mengikuti jari: geser kanan = menoleh kanan,
+                // geser atas (dy negatif) = melihat ke atas.
+                yaw += dx * lookSensitivity
                 pitch = (pitch - dy * lookSensitivity).coerceIn(-80f, 80f)
             }
             lastTouchX = screenX.toFloat()
             lastTouchY = screenY.toFloat()
+            syncCamera()
         }
     }
 
@@ -94,6 +97,9 @@ class FirstPersonController(
             lastTouchY = null
         }
     }
+
+    /** Tombol LARI di layar sentuh (ditahan). Shift di keyboard juga lari. */
+    var sprintHeld: Boolean = false
 
     fun update(delta: Float, touchpad: Touchpad?) {
         var joyX = touchpad?.knobPercentX ?: 0f
@@ -114,9 +120,14 @@ class FirstPersonController(
         forwardVec.set(MathUtils.cos(yawRad), 0f, MathUtils.sin(yawRad)).nor()
         rightVec.set(-forwardVec.z, 0f, forwardVec.x).nor()
 
+        val sprinting = sprintHeld ||
+            Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
+            Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)
+        val speed = if (sprinting) moveSpeed * 1.8f else moveSpeed
+
         moveDelta.setZero()
-        moveDelta.mulAdd(forwardVec, joyY * moveSpeed * delta)
-        moveDelta.mulAdd(rightVec, joyX * moveSpeed * delta)
+        moveDelta.mulAdd(forwardVec, joyY * speed * delta)
+        moveDelta.mulAdd(rightVec, joyX * speed * delta)
 
         if (moveDelta.len2() > 0.000001f) {
             candidatePos.set(position).add(moveDelta.x, 0f, 0f)

@@ -20,7 +20,7 @@ data class MechanicEmployee(
         get() = if (!hired || !assignedToServiceBay) 0f else 0.35f + (skillLevel - 1) * 0.15f
 
     val trainingCost: Int
-        get() = skillLevel * 220_000
+        get() = skillLevel * 750
 }
 
 class EmployeeSystem {
@@ -30,21 +30,35 @@ class EmployeeSystem {
             name = "Dito",
             specialty = EmployeeSpecialty.UMUM,
             skillLevel = 1,
-            dailySalary = 85_000
+            dailySalary = 300
         ),
         MechanicEmployee(
             id = "emp_bayu",
             name = "Bayu",
             specialty = EmployeeSpecialty.MESIN,
             skillLevel = 2,
-            dailySalary = 135_000
+            dailySalary = 450
         ),
         MechanicEmployee(
             id = "emp_agus",
             name = "Agus",
             specialty = EmployeeSpecialty.BODY_CAT,
             skillLevel = 2,
-            dailySalary = 140_000
+            dailySalary = 475
+        ),
+        MechanicEmployee(
+            id = "emp_sinta",
+            name = "Sinta",
+            specialty = EmployeeSpecialty.KELISTRIKAN,
+            skillLevel = 3,
+            dailySalary = 550
+        ),
+        MechanicEmployee(
+            id = "emp_joko",
+            name = "Joko",
+            specialty = EmployeeSpecialty.UMUM,
+            skillLevel = 1,
+            dailySalary = 250
         )
     )
 
@@ -78,9 +92,13 @@ class EmployeeSystem {
     }
 
         fun restoreHiredState(entries: List<Triple<String, Int, Boolean>>) {
+        val baseSkills = mapOf(
+            "emp_dito" to 1, "emp_bayu" to 2, "emp_agus" to 2,
+            "emp_sinta" to 3, "emp_joko" to 1
+        )
         roster.forEach {
             it.hired = false
-            it.skillLevel = 1
+            it.skillLevel = baseSkills[it.id] ?: 1
             it.assignedToServiceBay = true
         }
         entries.forEach { (id, skill, assigned) ->

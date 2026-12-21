@@ -1,10 +1,11 @@
 package com.bengkel.life.world.assets
 
 import com.badlogic.gdx.graphics.Color
-import com.badlogic.gdx.math.Vector3
 import kotlin.math.PI
 
-enum class WargaStyle { PRIA, PEMUDA_TOPI, BAPAK_PECI, WANITA_HIJAB, IBU, MEKANIK, ANAK }
+enum class WargaStyle {
+    PRIA, PEMUDA_TOPI, BAPAK_PECI, WANITA_HIJAB, IBU, MEKANIK, ANAK, KASIR, PAMAN
+}
 
 data class WargaLook(
     val skin: Color,
@@ -16,151 +17,593 @@ data class WargaLook(
 )
 
 /**
- * Warga/NPC low-poly detail: wajah, rambut/hijab/topi, lengan & kaki
- * berayun saat jalan (pivot di bahu dan pinggul). Tinggi ±1,72 m, hadap +Z.
+ * Warga/NPC ORIGINAL berproporsi manusia realistis (semangat foto
+ * referensi pengguna: pria/wanita/anak berpakaian polos natural,
+ * TANPA menyalin model/aset mana pun).
+ *
+ * v5: basis tubuh mesh lathe berprofil elips — torso berpinggang,
+ * bahu/pinggul natural berbeda pria-wanita, kepala ±1/7,3 tinggi badan
+ * dengan rahang/dagu dan fitur wajah halus, lengan/kaki panjang
+ * bertaper dengan siku/lutut/pergelangan, tangan berjari sederhana,
+ * pakaian warna muted bertekstur kain. Ini realisme stylized
+ * prosedural LibGDX (bukan model fotorealistik), dijaga ±55-70 part
+ * low/mid-poly per NPC supaya ringan di Tecno Spark Go3.
+ * Hadap +Z; dewasa pria ±1,72 m, wanita ±1,64 m, anak ±1,28 m.
  */
 object WargaAsset {
 
+    private fun lp(y: Float, rx: Float, rz: Float, z: Float = 0f, x: Float = 0f) = LathePoint(y, rx, rz, z, x)
+
     fun create(b: AssetBuilder, look: WargaLook): AssetGroup {
         val g = AssetGroup()
-        g.bobAmp = 0.035f
+        g.bobAmp = 0.016f
         val skin = look.skin
         val shirt = look.shirt
         val pants = look.pants
         val hair = look.hair
+        val child = look.style == WargaStyle.ANAK
+        val elder = look.style == WargaStyle.PAMAN
+        val female = look.style == WargaStyle.WANITA_HIJAB ||
+            look.style == WargaStyle.IBU || look.style == WargaStyle.KASIR
+        val skirt = look.style == WargaStyle.WANITA_HIJAB || look.style == WargaStyle.IBU
+        // Variasi deterministik dari warna look (tanpa field baru).
+        val variant = ((look.shirt.r * 977 + look.skin.g * 389 + look.pants.b * 131).toInt() and 0x7fffffff) % 4
+        val fabric = "fabric_weave.png"
 
-        // ---- Kaki (pivot pinggul y=0.94) + sepatu ----
+        // Skala vertikal & lebar dasar per basis tubuh.
+        val u = when { child -> 0.74f; female -> 0.955f; elder -> 0.975f; else -> 1f }
+        val w = when { child -> 0.78f; female -> 0.92f; else -> 1f }
+        fun Y(v: Float) = v * u
+        val hipY = Y(0.92f)
+        val shoulderY = Y(1.372f) // sendi bahu di bawah leher, sejajar simetris
+        val shoulderX = (if (female) 0.185f else 0.205f) * w
+        val stoop = if (elder) 0.035f else 0f // paman sedikit membungkuk
+
+        // ---------- Kaki panjang bertaper: paha, betis, sepatu ----------
         for (side in listOf(-1f, 1f)) {
             val phase = if (side < 0) 0f else PI.toFloat()
-            val leg = b.capsule(g, 0.085f, 0.78f, side * 0.11f, 0.94f, 0f, pants)
-            leg.pivotOffset.set(0f, -0.41f, 0f)
-            leg.swingAmp = 26f; leg.swingPhase = phase
-            val shoe = b.box(g, 0.13f, 0.09f, 0.29f, side * 0.11f, 0.94f, 0f,
-                if (look.style == WargaStyle.MEKANIK) Palette.BLACK else Palette.WHITE)
-            shoe.pivotOffset.set(0f, -0.90f, 0.05f)
-            shoe.swingAmp = 26f; shoe.swingPhase = phase
-            // kaos kaki / ujung celana
-            val cuff = b.cylinder(g, 0.095f, 0.10f, side * 0.11f, 0.94f, 0f, pants)
-            cuff.pivotOffset.set(0f, -0.78f, 0f)
-            cuff.swingAmp = 26f; cuff.swingPhase = phase
+            val legX = side * 0.088f * w
+            val thighR = (if (female) 0.080f else 0.086f) * w
+            val shinR = 0.058f * w
+            val legColor = if (child && variant % 2 == 0) skin else pants // anak celana pendek
+            val thigh = b.lathe(g, listOf(
+                lp(-Y(0.46f), thighR * 0.72f, thighR * 0.78f),
+                lp(-Y(0.38f), thighR * 0.88f, thighR * 0.94f),
+                lp(-Y(0.20f), thighR, thighR * 1.05f),
+                lp(-Y(0.02f), thighR * 1.02f, thighR * 1.08f),
+                lp(Y(0.05f), thighR * 0.92f, thighR)
+            ), legX, hipY, 0f, if (child && variant % 2 == 0) pants else legColor,
+                segments = 20, tex = fabric)
+            thigh.swingAmp = 24f; thigh.swingPhase = phase
+            // lutut
+            val knee = b.sphere(g, thighR * 0.74f, legX, hipY, 0f, legColor,
+                sx = 0.95f, sy = 1.05f, sz = 0.95f, segW = 12, segH = 10)
+            knee.pivotOffset.set(0f, -Y(0.455f), 0.008f)
+            knee.swingAmp = 24f; knee.swingPhase = phase
+            val shin = b.lathe(g, listOf(
+                lp(-Y(0.83f), shinR * 0.62f, shinR * 0.68f),
+                lp(-Y(0.74f), shinR * 0.78f, shinR * 0.86f),
+                lp(-Y(0.60f), shinR * 1.02f, shinR * 1.08f, -0.006f),
+                lp(-Y(0.48f), shinR * 0.94f, shinR),
+                lp(-Y(0.43f), shinR * 0.88f, shinR * 0.94f)
+            ), legX, hipY, 0f, legColor, segments = 20, tex = if (legColor == skin) null else fabric)
+            shin.swingAmp = 20f; shin.swingPhase = phase + 0.35f
+            // engkel + kaos kaki/celana bawah
+            val ankle = b.lathe(g, listOf(
+                lp(-Y(0.885f), shinR * 0.62f, shinR * 0.66f),
+                lp(-Y(0.845f), shinR * 0.70f, shinR * 0.74f),
+                lp(-Y(0.805f), shinR * 0.76f, shinR * 0.80f)
+            ), legX, hipY, 0f, if (child) Palette.WHITE else legColor, segments = 18,
+                tex = if (child) null else fabric)
+            ankle.swingAmp = 20f; ankle.swingPhase = phase + 0.35f
+
+            val sandal = elder || look.style == WargaStyle.BAPAK_PECI
+            val shoeColor = when {
+                sandal -> col(0x5A4230)
+                look.style == WargaStyle.MEKANIK -> col(0x2A2A2C)
+                female -> col(0x3A3230)
+                child -> col(0x4A4E57)
+                else -> col(0x33302E)
+            }
+            // sepatu realistis: badan memanjang + sol tipis gelap
+            val shoe = b.sphere(g, 0.075f * w, legX, hipY, 0f, shoeColor,
+                sx = 0.62f, sy = 0.42f, sz = 1.85f, segW = 14, segH = 10)
+            shoe.pivotOffset.set(0f, -Y(0.885f), 0.055f)
+            shoe.swingAmp = 20f; shoe.swingPhase = phase + 0.35f
+            val sole = b.sphere(g, 0.076f * w, legX, hipY, 0f, col(0x1E1C1A),
+                sx = 0.64f, sy = 0.20f, sz = 1.90f, segW = 14, segH = 8)
+            sole.pivotOffset.set(0f, -Y(0.912f), 0.055f)
+            sole.swingAmp = 20f; sole.swingPhase = phase + 0.35f
+            if (sandal) {
+                val foot = b.sphere(g, 0.058f * w, legX, hipY, 0f, skin,
+                    sx = 0.66f, sy = 0.36f, sz = 1.55f, segW = 12, segH = 8)
+                foot.pivotOffset.set(0f, -Y(0.878f), 0.045f)
+                foot.swingAmp = 20f; foot.swingPhase = phase + 0.35f
+            }
         }
 
-        // ---- Pinggul, torso, sabuk ----
-        b.sphere(g, 0.20f, 0f, 0.98f, 0f, pants, sx = 1.12f, sy = 0.72f, sz = 0.78f)
-        b.capsule(g, 0.215f, 0.55f, 0f, 1.24f, 0f, shirt, sx = 1.14f, sz = 0.74f)
-        b.cylinder(g, 0.225f, 0.09f, 0f, 1.02f, 0f, Palette.BLACK, sz = 0.74f, sx = 1.12f)
-        // kerah
-        b.cylinder(g, 0.115f, 0.07f, 0f, 1.50f, 0f, shirt, sz = 0.85f)
-        // kancing / garis tengah kemeja
-        if (look.style != WargaStyle.WANITA_HIJAB) {
-            b.box(g, 0.035f, 0.40f, 0.02f, 0f, 1.28f, 0.165f, Palette.WHITE)
+        // ---------- Pinggul & torso berprofil manusia ----------
+        val hipRx = (if (female) 0.176f else 0.162f) * w
+        val waistRx = (if (female) 0.132f else 0.156f) * w
+        val chestRx = (if (female) 0.170f else 0.192f) * w
+        if (skirt) {
+            // rok panjang jatuh natural
+            b.lathe(g, listOf(
+                lp(Y(0.30f), 0.188f * w, 0.160f * w),
+                lp(Y(0.48f), 0.176f * w, 0.150f * w),
+                lp(Y(0.72f), 0.168f * w, 0.145f * w),
+                lp(Y(0.92f), hipRx, hipRx * 0.82f),
+                lp(Y(1.00f), waistRx * 1.04f, waistRx * 0.86f)
+            ), 0f, 0f, 0f, pants, segments = 26, tex = fabric)
+        } else {
+            // pelvis celana
+            b.lathe(g, listOf(
+                lp(Y(0.80f), hipRx * 0.86f, hipRx * 0.74f),
+                lp(Y(0.88f), hipRx, hipRx * 0.84f),
+                lp(Y(0.96f), hipRx * 0.97f, hipRx * 0.82f),
+                lp(Y(1.01f), waistRx * 1.05f, waistRx * 0.88f)
+            ), 0f, 0f, 0f, pants, segments = 26, tex = fabric)
+            if (!female && !child) {
+                // ikat pinggang mengikuti profil pinggang + gesper menempel
+                b.lathe(g, listOf(
+                    lp(Y(0.982f), waistRx * 1.045f, waistRx * 0.90f),
+                    lp(Y(1.005f), waistRx * 1.065f, waistRx * 0.915f),
+                    lp(Y(1.028f), waistRx * 1.03f, waistRx * 0.89f)
+                ), 0f, 0f, 0f, col(0x2E2620), segments = 26, tex = fabric)
+                b.sphere(g, 0.016f, 0f, Y(1.005f), waistRx * 0.895f, Palette.CHROME,
+                    sx = 1.25f, sy = 0.85f, sz = 0.30f, segW = 12, segH = 8)
+            }
         }
+        val torsoTex = if (elder) "batik_cloth.png" else fabric
+        val torsoColor = if (elder) col(0xE8DCC8) else shirt
+        b.lathe(g, listOf(
+            lp(Y(0.92f), waistRx * 1.08f, waistRx * 0.90f, stoop * 0.25f),
+            lp(Y(0.99f), waistRx * 1.02f, waistRx * 0.86f, stoop * 0.4f),
+            lp(Y(1.06f), waistRx * 0.99f, waistRx * 0.83f, stoop * 0.5f),
+            lp(Y(1.13f), waistRx * 1.05f, waistRx * 0.87f, stoop * 0.62f),
+            lp(Y(1.20f), chestRx * 0.96f, chestRx * 0.79f, stoop * 0.8f),
+            lp(Y(1.28f), chestRx, chestRx * 0.80f, stoop),
+            lp(Y(1.345f), chestRx * 1.005f, chestRx * 0.785f, stoop),
+            lp(Y(1.385f), chestRx * 0.99f, chestRx * 0.74f, stoop),
+            lp(Y(1.42f), shoulderX * 0.88f, chestRx * 0.65f, stoop),
+            lp(Y(1.455f), 0.105f * w, 0.078f * w, stoop),
+            lp(Y(1.482f), 0.068f * w, 0.058f * w, stoop)
+        ), 0f, 0f, 0f, torsoColor, segments = 28, tex = torsoTex)
+        // bahu natural menyatu ke lengan
+        for (side in listOf(-1f, 1f)) {
+            // deltoid pipih memanjang: garis bahu menurun dari leher, bukan pad tinggi
+            b.sphere(g, 0.058f * w, side * shoulderX * 0.84f, shoulderY + Y(0.012f), stoop, torsoColor,
+                sx = 1.18f, sy = 0.82f, sz = 0.96f, segW = 18, segH = 14)
+        }
+        // kerah pakaian
+        b.lathe(g, listOf(
+            lp(Y(1.438f), 0.072f * w, 0.062f * w, stoop),
+            lp(Y(1.462f), 0.066f * w, 0.057f * w, stoop),
+            lp(Y(1.482f), 0.060f * w, 0.053f * w, stoop)
+        ), 0f, 0f, 0f, if (look.style == WargaStyle.KASIR) look.accent else torsoColor,
+            segments = 22, tex = torsoTex)
 
+        // ---------- Detail pakaian realistis ----------
+        val chestZ = chestRx * 0.80f + stoop
         when (look.style) {
             WargaStyle.MEKANIK -> {
-                // celemek bengkel + kantong + logo dada
-                b.box(g, 0.40f, 0.62f, 0.035f, 0f, 1.12f, 0.175f, col(0x2B3A4A))
-                b.box(g, 0.30f, 0.16f, 0.045f, 0f, 0.92f, 0.185f, col(0x22303F))
-                b.box(g, 0.14f, 0.09f, 0.02f, -0.13f, 1.40f, 0.175f, Palette.ORANGE)
-                // kunci pas di kantong
-                b.box(g, 0.035f, 0.20f, 0.02f, 0.10f, 1.02f, 0.21f, Palette.CHROME, rz = 14f)
+                // celemek kerja gelap + kantong + tali bahu
+                b.lathe(g, listOf(
+                    lp(Y(0.86f), 0.142f, 0.098f, 0.030f),
+                    lp(Y(1.02f), 0.148f, 0.108f, 0.038f),
+                    lp(Y(1.24f), 0.150f, 0.104f, 0.030f),
+                    lp(Y(1.38f), 0.140f, 0.100f, 0.028f)
+                ), 0f, 0f, 0f, col(0x39434E), segments = 22, tex = fabric)
+                // kantong celemek menempel permukaan + penutup kantong tipis
+                b.sphere(g, 0.062f, 0f, Y(0.98f), 0.108f, col(0x2F3842),
+                    sx = 1.30f, sy = 0.88f, sz = 0.30f, segW = 16, segH = 12)
+                b.sphere(g, 0.058f, 0f, Y(1.045f), 0.112f, col(0x454F5B),
+                    sx = 1.32f, sy = 0.34f, sz = 0.28f, segW = 16, segH = 10)
+                for (side in listOf(-1f, 1f)) {
+                    // tali bahu celemek pipih, tertanam mengikuti dada
+                    b.sphere(g, 0.030f, side * 0.100f, Y(1.372f), 0.048f, col(0x39434E),
+                        sx = 0.72f, sy = 2.4f, sz = 0.45f, rx = -10f, segW = 12, segH = 10)
+                }
+            }
+            WargaStyle.KASIR -> {
+                // rompi kasir + name tag kecil
+                for (side in listOf(-1f, 1f)) {
+                    b.lathe(g, listOf(
+                        lp(Y(0.98f), 0.085f, 0.055f, 0.075f),
+                        lp(Y(1.18f), 0.088f, 0.058f, 0.078f),
+                        lp(Y(1.38f), 0.080f, 0.052f, 0.068f)
+                    ), side * 0.075f, 0f, 0f, look.accent, segments = 20, tex = fabric)
+                }
+                b.sphere(g, 0.026f, 0.092f, Y(1.33f), chestZ - 0.004f, Palette.WHITE,
+                    sx = 1.25f, sy = 0.62f, sz = 0.22f, segW = 14, segH = 10)
             }
             WargaStyle.WANITA_HIJAB, WargaStyle.IBU -> {
-                // rok / tunik panjang
-                b.cone(g, 0.30f, 0.62f, 0f, 0.72f, 0f, look.pants)
-                // tas selempang
-                b.box(g, 0.30f, 0.24f, 0.10f, 0.34f, 1.02f, 0.02f, look.accent, rz = -6f)
-                b.box(g, 0.05f, 0.62f, 0.02f, 0.16f, 1.30f, 0.17f, look.accent, rz = 38f)
+                // tas selempang kecil + tali
+                b.sphere(g, 0.080f, 0.190f, Y(1.00f), 0.040f, look.accent,
+                    sx = 1.05f, sy = 0.92f, sz = 0.50f, rz = -5f, segW = 18, segH = 14)
+                // tali selempang menempel permukaan torso (setengah tertanam)
+                b.tube(g, com.badlogic.gdx.math.Vector3(0.105f, Y(1.16f), chestZ - 0.055f),
+                    com.badlogic.gdx.math.Vector3(0.178f, Y(1.045f), 0.045f), 0.008f, look.accent)
             }
             WargaStyle.ANAK -> {
-                // ransel sekolah
-                b.box(g, 0.34f, 0.44f, 0.16f, 0f, 1.24f, -0.24f, look.accent)
-                b.box(g, 0.26f, 0.20f, 0.05f, 0f, 1.12f, -0.33f, Palette.WHITE)
+                // ransel sekolah + tali bahu
+                b.lathe(g, listOf(
+                    lp(Y(1.02f), 0.105f, 0.062f, -0.145f),
+                    lp(Y(1.18f), 0.115f, 0.070f, -0.152f),
+                    lp(Y(1.34f), 0.100f, 0.060f, -0.142f)
+                ), 0f, 0f, 0f, look.accent, segments = 20, tex = fabric)
+                for (side in listOf(-1f, 1f)) {
+                    b.sphere(g, 0.028f, side * 0.076f, Y(1.29f), chestZ - 0.052f, look.accent,
+                        sx = 1.05f, sy = 2.5f, sz = 0.50f, rx = -6f, segW = 12, segH = 10)
+                }
             }
-            else -> {
-                // saku dada
-                b.box(g, 0.11f, 0.12f, 0.02f, 0.13f, 1.36f, 0.165f, shirt)
+            WargaStyle.PAMAN -> {
+                // kancing batik + saku + sarung di bahu
+                for (i in 0 until 3) {
+                    b.sphere(g, 0.0085f, 0f, Y(1.36f - i * 0.13f), chestZ - 0.002f, col(0x4A3423),
+                        sz = 0.35f, segW = 10, segH = 8)
+                }
+                b.lathe(g, listOf(
+                    lp(Y(1.02f), 0.052f, 0.034f, 0.055f),
+                    lp(Y(1.22f), 0.056f, 0.038f, 0.060f),
+                    lp(Y(1.39f), 0.050f, 0.034f, 0.045f)
+                ), -0.165f, 0f, 0f, col(0x6E4636), segments = 16, tex = fabric)
+            }
+            WargaStyle.PRIA -> {
+                if (variant % 2 == 0) {
+                    // kemeja: kancing kecil menempel + saku dada pipih
+                    for (i in 0 until 4) {
+                        b.sphere(g, 0.008f, 0f, Y(1.38f - i * 0.11f), chestZ - 0.002f, Palette.WHITE,
+                            sz = 0.32f, segW = 10, segH = 8)
+                    }
+                    b.sphere(g, 0.032f, -0.082f, Y(1.30f), chestZ - 0.026f, shirt,
+                        sx = 1.05f, sy = 1.20f, sz = 0.24f, segW = 14, segH = 10)
+                } else {
+                    // kaos polos + jam tangan di pergelangan kiri (di lengan)
+                    b.lathe(g, listOf(
+                        lp(Y(1.44f), 0.056f * w, 0.049f * w, stoop),
+                        lp(Y(1.466f), 0.052f * w, 0.046f * w, stoop)
+                    ), 0f, 0f, 0f, shirt, segments = 20, tex = fabric)
+                }
+            }
+            WargaStyle.PEMUDA_TOPI -> {
+                // hoodie: kantong kanguru + tali + tudung belakang
+                b.sphere(g, 0.072f, 0f, Y(1.06f), chestZ - 0.065f, shirt,
+                    sx = 1.32f, sy = 0.82f, sz = 0.48f, segW = 18, segH = 12)
+                b.sphere(g, 0.085f, 0f, Y(1.44f), -0.105f, shirt,
+                    sx = 1.05f, sy = 0.85f, sz = 0.70f, segW = 14, segH = 10)
+            }
+            WargaStyle.BAPAK_PECI -> {
+                for (i in 0 until 3) {
+                    b.sphere(g, 0.008f, 0f, Y(1.36f - i * 0.13f), chestZ - 0.002f, Palette.STEEL_DARK,
+                        sz = 0.32f, segW = 10, segH = 8)
+                }
+                b.sphere(g, 0.032f, 0.082f, Y(1.30f), chestZ - 0.026f, shirt,
+                    sx = 1.05f, sy = 1.20f, sz = 0.24f, segW = 14, segH = 10)
             }
         }
 
-        // ---- Lengan (pivot bahu) : lengan baju + tangan ----
+        // ---------- Lengan tabung meruncing, siku & tangan menyatu ----------
+        // Semua bagian lengan memakai pivot bahu + euler yang sama, jadi
+        // telapak/jari/jempol tidak pernah terpisah dari pergelangan.
+        val longSleeve = when (look.style) {
+            WargaStyle.PRIA -> variant % 2 == 1
+            WargaStyle.IBU, WargaStyle.WANITA_HIJAB, WargaStyle.PAMAN,
+            WargaStyle.BAPAK_PECI, WargaStyle.PEMUDA_TOPI -> true
+            else -> false
+        }
         for (side in listOf(-1f, 1f)) {
             val phase = if (side < 0) PI.toFloat() else 0f
-            val sleeve = b.capsule(g, 0.075f, 0.34f, side * 0.295f, 1.44f, 0f, shirt)
-            sleeve.pivotOffset.set(side * 0.02f, -0.17f, 0f)
-            sleeve.euler.z = side * 7f
-            sleeve.swingAmp = 22f; sleeve.swingPhase = phase
-            val arm = b.capsule(g, 0.058f, 0.42f, side * 0.295f, 1.44f, 0f, skin)
-            arm.pivotOffset.set(side * 0.045f, -0.46f, 0f)
-            arm.euler.z = side * 7f
-            arm.swingAmp = 22f; arm.swingPhase = phase
-            val hand = b.sphere(g, 0.062f, side * 0.295f, 1.44f, 0f, skin, sy = 1.15f)
-            hand.pivotOffset.set(side * 0.06f, -0.70f, 0f)
-            hand.euler.z = side * 7f
-            hand.swingAmp = 22f; hand.swingPhase = phase
+            val sxPos = side * shoulderX
+            val upperR = (if (female) 0.050f else 0.058f) * w
+            val foreR = (if (female) 0.040f else 0.046f) * w
+            // lengan atas: mulai tertanam di bahu, meruncing ke siku
+            val upper = b.lathe(g, listOf(
+                lp(-Y(0.275f), upperR * 0.78f, upperR * 0.82f),
+                lp(-Y(0.235f), upperR * 0.86f, upperR * 0.90f),
+                lp(-Y(0.165f), upperR * 0.97f, upperR * 1.0f),
+                lp(-Y(0.08f), upperR * 1.08f, upperR * 1.10f),
+                lp(-Y(0.01f), upperR * 1.10f, upperR * 1.10f),
+                lp(Y(0.018f), upperR * 0.94f, upperR * 0.96f),
+                lp(Y(0.032f), upperR * 0.66f, upperR * 0.70f)
+            ), sxPos, shoulderY, stoop, torsoColor, segments = 22, tex = torsoTex)
+            upper.euler.z = side * 8.0f
+            upper.swingAmp = 20f; upper.swingPhase = phase
+            // siku membulat tepat di sumbu lengan (offset dalam frame rotasi)
+            val elbow = b.sphere(g, upperR * 0.80f, sxPos, shoulderY, stoop,
+                if (longSleeve) torsoColor else skin, segW = 16, segH = 12)
+            elbow.pivotOffset.set(0f, -Y(0.27f), 0f)
+            elbow.swingAmp = 20f; elbow.swingPhase = phase
+            // lengan bawah meruncing ke pergelangan, sedikit menekuk ke depan
+            val foreColor = if (longSleeve) torsoColor else skin
+            val fore = b.lathe(g, listOf(
+                lp(-Y(0.51f), foreR * 0.66f, foreR * 0.70f),
+                lp(-Y(0.47f), foreR * 0.74f, foreR * 0.78f),
+                lp(-Y(0.40f), foreR * 0.90f, foreR * 0.94f),
+                lp(-Y(0.325f), foreR * 1.0f, foreR * 1.03f),
+                lp(-Y(0.265f), foreR * 0.96f, foreR * 0.99f),
+                lp(-Y(0.24f), foreR * 0.88f, foreR * 0.92f)
+            ), sxPos, shoulderY, stoop, foreColor, segments = 22,
+                tex = if (longSleeve) torsoTex else null)
+            fore.euler.x = -7f; fore.euler.z = side * 8.5f
+            fore.swingAmp = 20f; fore.swingPhase = phase
+            if (!longSleeve) {
+                // manset lengan pendek mengikuti taper lengan atas
+                val cuff = b.lathe(g, listOf(
+                    lp(-Y(0.248f), upperR * 0.84f, upperR * 0.88f),
+                    lp(-Y(0.212f), upperR * 0.92f, upperR * 0.96f),
+                    lp(-Y(0.176f), upperR * 0.99f, upperR * 1.02f)
+                ), sxPos, shoulderY, stoop, torsoColor, segments = 22, tex = torsoTex)
+                cuff.euler.z = side * 8.0f
+                cuff.swingAmp = 20f; cuff.swingPhase = phase
+            } else {
+                // manset pergelangan lengan panjang
+                val cuff = b.lathe(g, listOf(
+                    lp(-Y(0.51f), foreR * 0.72f, foreR * 0.76f),
+                    lp(-Y(0.482f), foreR * 0.78f, foreR * 0.82f)
+                ), sxPos, shoulderY, stoop, torsoColor, segments = 20, tex = torsoTex)
+                cuff.euler.x = -7f; cuff.euler.z = side * 8.5f
+                cuff.swingAmp = 20f; cuff.swingPhase = phase
+            }
+            if (side < 0 && look.style == WargaStyle.PRIA && variant % 2 == 1) {
+                // tali jam mengikuti pergelangan
+                val watch = b.lathe(g, listOf(
+                    lp(-Y(0.497f), foreR * 0.76f, foreR * 0.80f),
+                    lp(-Y(0.474f), foreR * 0.80f, foreR * 0.84f)
+                ), sxPos, shoulderY, stoop, col(0x2A2A2C), segments = 20)
+                watch.euler.x = -7f; watch.euler.z = side * 8.5f
+                watch.swingAmp = 20f; watch.swingPhase = phase
+            }
+            // telapak menyatu pergelangan sampai ujung jari membulat
+            val hand = b.lathe(g, listOf(
+                lp(-Y(0.675f), 0.013f * w, 0.008f * w),
+                lp(-Y(0.657f), 0.026f * w, 0.014f * w),
+                lp(-Y(0.618f), 0.033f * w, 0.017f * w),
+                lp(-Y(0.565f), 0.034f * w, 0.018f * w),
+                lp(-Y(0.52f), 0.029f * w, 0.016f * w),
+                lp(-Y(0.492f), 0.024f * w, 0.014f * w)
+            ), sxPos, shoulderY, stoop, skin, segments = 20)
+            hand.euler.x = -7f; hand.euler.z = side * 8.5f
+            hand.swingAmp = 20f; hand.swingPhase = phase
+            // jari pendek: pangkal tertanam jauh di dalam telapak,
+            // hanya ujungnya yang membentuk lekuk jari — tidak melayang
+            for (f in 0 until 4) {
+                val fx = (f - 1.5f) * 0.0142f * w
+                val tipY = 0.678f - (if (f == 0 || f == 3) 0.011f else 0f)
+                val finger = b.lathe(g, listOf(
+                    lp(-Y(tipY), 0.0045f * w, 0.0045f * w, 0f, fx),
+                    lp(-Y(tipY - 0.016f), 0.0082f * w, 0.0078f * w, 0f, fx),
+                    lp(-Y(0.632f), 0.0086f * w, 0.0082f * w, 0f, fx),
+                    lp(-Y(0.592f), 0.0082f * w, 0.0078f * w, 0f, fx)
+                ), sxPos, shoulderY, stoop, skin, segments = 12)
+                finger.euler.x = -7f; finger.euler.z = side * 8.5f
+                finger.swingAmp = 20f; finger.swingPhase = phase
+            }
+            // jempol menempel sisi dalam telapak, pangkal tertanam
+            val thumb = b.lathe(g, listOf(
+                lp(-Y(0.63f), 0.0048f * w, 0.0048f * w, 0.004f, -side * 0.036f),
+                lp(-Y(0.603f), 0.0092f * w, 0.0088f * w, 0.003f, -side * 0.033f),
+                lp(-Y(0.562f), 0.0096f * w, 0.0092f * w, 0.001f, -side * 0.027f),
+                lp(-Y(0.528f), 0.0088f * w, 0.0084f * w, 0f, -side * 0.020f)
+            ), sxPos, shoulderY, stoop, skin, segments = 12)
+            thumb.euler.x = -7f; thumb.euler.z = side * 8.5f
+            thumb.swingAmp = 20f; thumb.swingPhase = phase
         }
 
-        // ---- Leher & kepala ----
-        b.cylinder(g, 0.065f, 0.14f, 0f, 1.54f, 0f, skin)
-        b.sphere(g, 0.165f, 0f, 1.70f, 0f, skin, sx = 0.92f, sy = 1.10f, sz = 0.98f)
-        // telinga, hidung
-        b.sphere(g, 0.035f, -0.152f, 1.70f, 0f, skin)
-        b.sphere(g, 0.035f, 0.152f, 1.70f, 0f, skin)
-        b.sphere(g, 0.032f, 0f, 1.675f, 0.158f, skin, sy = 1.25f)
-        // mata, alis, mulut
+        // ---------- Leher, kepala berahang, wajah halus ----------
+        val headZ = stoop + 0.004f
+        b.lathe(g, listOf(
+            lp(Y(1.40f), 0.052f * w, 0.048f * w, stoop),
+            lp(Y(1.48f), 0.046f * w, 0.044f * w, headZ),
+            lp(Y(1.545f), 0.048f * w, 0.046f * w, headZ)
+        ), 0f, 0f, 0f, skin, segments = 20)
+        val headRx = if (child) 0.084f else 0.088f
+        val headRz = if (child) 0.092f else 0.098f
+        val chinY = Y(1.495f)
+        b.lathe(g, listOf(
+            lp(chinY, headRx * 0.52f, headRz * 0.58f, headZ + 0.010f),
+            lp(Y(1.525f), headRx * 0.78f, headRz * 0.82f, headZ + 0.006f),
+            lp(Y(1.565f), headRx * 0.94f, headRz * 0.96f, headZ),
+            lp(Y(1.615f), headRx, headRz, headZ),
+            lp(Y(1.665f), headRx * 0.97f, headRz * 0.98f, headZ - 0.002f),
+            lp(Y(1.705f), headRx * 0.82f, headRz * 0.86f, headZ - 0.006f),
+            lp(Y(1.73f), headRx * 0.42f, headRz * 0.48f, headZ - 0.008f),
+            lp(Y(1.74f), 0.004f, 0.004f, headZ - 0.008f)
+        ), 0f, 0f, 0f, skin, segments = 28)
+        val faceZ = headZ + headRz
         for (side in listOf(-1f, 1f)) {
-            b.sphere(g, 0.021f, side * 0.058f, 1.725f, 0.148f, Palette.BLACK, sz = 0.55f)
-            b.box(g, 0.055f, 0.014f, 0.014f, side * 0.06f, 1.775f, 0.148f, hair, rz = side * -6f)
+            // telinga natural
+            b.sphere(g, 0.020f, side * headRx * 0.99f, Y(1.612f), headZ, skin,
+                sx = 0.42f, sy = 1.25f, sz = 0.72f, segW = 10, segH = 8)
+            // mata almond kecil: putih + iris gelap (tidak kartun besar)
+            b.sphere(g, 0.0120f, side * 0.033f, Y(1.628f), faceZ - 0.009f, Palette.WHITE,
+                sx = 1.25f, sy = 0.72f, sz = 0.42f, segW = 12, segH = 8)
+            b.sphere(g, 0.0078f, side * 0.033f, Y(1.628f), faceZ - 0.002f, col(0x2A1A10),
+                sx = 0.95f, sy = 1.05f, sz = 0.42f, segW = 10, segH = 8)
+            // kelopak atas + alis tipis mengikuti mata
+            b.capsule(g, 0.0035f, 0.024f, side * 0.031f, Y(1.640f), faceZ - 0.004f, skin,
+                rz = 90f + side * -5f)
+            b.capsule(g, 0.0038f, 0.026f, side * 0.032f, Y(1.655f), faceZ - 0.006f, hair,
+                rz = 90f + side * -7f)
         }
-        b.box(g, 0.062f, 0.016f, 0.014f, 0f, 1.605f, 0.150f, col(0x9C5548))
+        // hidung: batang + ujung + cuping halus
+        b.capsule(g, 0.0085f, Y(0.038f), 0f, Y(1.605f), faceZ - 0.004f, skin, rx = 8f)
+        b.sphere(g, 0.011f, 0f, Y(1.578f), faceZ + 0.002f, skin,
+            sx = 1.05f, sy = 0.82f, sz = 0.9f, segW = 12, segH = 8)
+        // bibir natural dua garis lembut
+        val lip = col(if (female) 0xA85F52 else 0x96604F)
+        b.capsule(g, 0.0038f, 0.020f, 0f, Y(1.540f), faceZ - 0.018f, lip, rz = 90f)
+        b.capsule(g, 0.0045f, 0.017f, 0f, Y(1.531f), faceZ - 0.017f, lip, rz = 90f)
 
-        // ---- Rambut / penutup kepala per gaya ----
+        // ---------- Rambut / penutup kepala realistis ----------
+        fun hairCap(topY: Float = 1.742f, back: Float = 0.016f, rxScale: Float = 1.035f) {
+            b.lathe(g, listOf(
+                lp(Y(1.622f), headRx * rxScale, headRz * 1.02f, headZ - back),
+                lp(Y(1.665f), headRx * rxScale * 1.01f, headRz * 1.03f, headZ - back),
+                lp(Y(1.705f), headRx * 0.90f, headRz * 0.94f, headZ - back - 0.004f),
+                lp(Y(topY), headRx * 0.48f, headRz * 0.55f, headZ - back - 0.006f),
+                lp(Y(topY + 0.012f), 0.004f, 0.004f, headZ - back - 0.006f)
+            ), 0f, 0f, 0f, hair, segments = 28)
+        }
         when (look.style) {
             WargaStyle.WANITA_HIJAB -> {
                 val hijab = look.accent
-                b.sphere(g, 0.195f, 0f, 1.72f, -0.035f, hijab, sx = 0.98f, sy = 1.12f, sz = 1.02f)
-                // drape menutup bahu/dada
-                b.cone(g, 0.31f, 0.52f, 0f, 1.34f, -0.02f, hijab)
-                b.cylinder(g, 0.20f, 0.30f, 0f, 1.52f, -0.03f, hijab, sz = 0.92f)
+                b.lathe(g, listOf(
+                    lp(Y(1.40f), 0.150f, 0.132f, headZ - 0.030f),
+                    lp(Y(1.52f), 0.118f, 0.108f, headZ - 0.026f),
+                    lp(Y(1.62f), 0.098f, 0.102f, headZ - 0.020f),
+                    lp(Y(1.69f), 0.094f, 0.100f, headZ - 0.018f),
+                    lp(Y(1.735f), 0.068f, 0.076f, headZ - 0.018f),
+                    lp(Y(1.755f), 0.004f, 0.004f, headZ - 0.018f)
+                ), 0f, 0f, 0f, hijab, segments = 28, tex = fabric)
+                // drape dada hijab
+                b.lathe(g, listOf(
+                    lp(Y(1.22f), 0.158f, 0.118f, 0.010f),
+                    lp(Y(1.34f), 0.150f, 0.112f, 0.006f),
+                    lp(Y(1.44f), 0.128f, 0.100f, 0.002f)
+                ), 0f, 0f, 0f, hijab, segments = 26, tex = fabric)
             }
-            WargaStyle.IBU -> {
-                b.sphere(g, 0.175f, 0f, 1.76f, -0.045f, hair, sx = 0.95f, sy = 1.0f, sz = 1.0f)
-                b.sphere(g, 0.085f, 0f, 1.80f, -0.17f, hair) // sanggul
-                b.box(g, 0.30f, 0.42f, 0.07f, 0f, 1.52f, -0.16f, hair) // rambut belakang
+            WargaStyle.IBU, WargaStyle.KASIR -> {
+                hairCap()
+                // rambut belakang jatuh natural + sisi wajah
+                b.lathe(g, listOf(
+                    lp(Y(1.24f), 0.088f, 0.042f, headZ - 0.105f),
+                    lp(Y(1.42f), 0.094f, 0.050f, headZ - 0.100f),
+                    lp(Y(1.60f), 0.092f, 0.055f, headZ - 0.088f),
+                    lp(Y(1.70f), 0.080f, 0.055f, headZ - 0.070f)
+                ), 0f, 0f, 0f, hair, segments = 22)
+                for (side in listOf(-1f, 1f)) {
+                    b.capsule(g, 0.020f, Y(0.24f), side * 0.080f, Y(1.52f), headZ - 0.018f, hair, rz = side * 3f)
+                }
+                if (variant % 2 == 0) {
+                    b.sphere(g, 0.040f, 0f, Y(1.71f), headZ - 0.105f, hair, segW = 14, segH = 10) // sanggul kecil
+                } else {
+                    b.capsule(g, 0.024f, Y(0.26f), 0.012f, Y(1.50f), headZ - 0.125f, hair, rx = 10f)
+                    b.sphere(g, 0.018f, 0f, Y(1.66f), headZ - 0.105f, look.accent, segW = 10, segH = 8)
+                }
             }
             WargaStyle.BAPAK_PECI -> {
-                b.sphere(g, 0.172f, 0f, 1.755f, -0.04f, hair, sx = 0.94f, sy = 0.92f)
-                b.cylinder(g, 0.158f, 0.11f, 0f, 1.875f, -0.01f, Palette.BLACK, sz = 1.06f)
-                // kumis
-                b.box(g, 0.11f, 0.028f, 0.02f, 0f, 1.645f, 0.152f, hair)
+                hairCap(topY = 1.735f)
+                b.lathe(g, listOf(
+                    lp(Y(1.685f), 0.086f, 0.094f, headZ - 0.006f),
+                    lp(Y(1.755f), 0.084f, 0.092f, headZ - 0.006f),
+                    lp(Y(1.782f), 0.062f, 0.070f, headZ - 0.006f),
+                    lp(Y(1.79f), 0.004f, 0.004f, headZ - 0.006f)
+                ), 0f, 0f, 0f, col(0x232326), segments = 26, tex = fabric)
+                b.capsule(g, 0.006f, 0.040f, 0f, Y(1.552f), faceZ - 0.010f, hair, rz = 90f) // kumis tipis
+            }
+            WargaStyle.PAMAN -> {
+                hairCap(topY = 1.738f)
+                for (side in listOf(-1f, 1f)) {
+                    b.capsule(g, 0.016f, Y(0.10f), side * 0.080f, Y(1.60f), headZ - 0.01f, hair)
+                }
+                b.capsule(g, 0.007f, 0.044f, 0f, Y(1.552f), faceZ - 0.009f, hair, rz = 90f)
+                // kacamata tipis realistis
+                for (side in listOf(-1f, 1f)) {
+                    b.cylinder(g, 0.024f, 0.004f, side * 0.032f, Y(1.630f), faceZ + 0.004f,
+                        Palette.GLASS_LIGHT, rx = 90f, divisions = 20, alpha = 0.35f)
+                    b.capsule(g, 0.0028f, 0.042f, side * 0.032f, Y(1.655f), faceZ + 0.005f, Palette.BLACK, rz = 90f)
+                    b.capsule(g, 0.0028f, 0.075f, side * 0.062f, Y(1.642f), headZ + 0.045f, Palette.BLACK, rx = 90f)
+                }
+                b.capsule(g, 0.0028f, 0.018f, 0f, Y(1.644f), faceZ + 0.005f, Palette.BLACK, rz = 90f)
             }
             WargaStyle.PEMUDA_TOPI, WargaStyle.MEKANIK -> {
-                b.sphere(g, 0.172f, 0f, 1.755f, -0.04f, hair, sx = 0.94f, sy = 0.92f)
-                val cap = if (look.style == WargaStyle.MEKANIK) Palette.NAVY else look.accent
-                b.sphere(g, 0.175f, 0f, 1.80f, -0.01f, cap, sx = 0.96f, sy = 0.72f)
-                b.box(g, 0.20f, 0.025f, 0.17f, 0f, 1.795f, 0.20f, cap, rx = 8f) // lidah topi
+                hairCap(topY = 1.732f)
+                for (side in listOf(-1f, 1f)) {
+                    b.capsule(g, 0.018f, Y(0.09f), side * 0.080f, Y(1.605f), headZ - 0.01f, hair)
+                }
+                val cap = if (look.style == WargaStyle.MEKANIK) col(0x2C3E50) else look.accent
+                b.lathe(g, listOf(
+                    lp(Y(1.672f), 0.090f, 0.098f, headZ - 0.008f),
+                    lp(Y(1.725f), 0.086f, 0.094f, headZ - 0.008f),
+                    lp(Y(1.762f), 0.058f, 0.066f, headZ - 0.008f),
+                    lp(Y(1.772f), 0.004f, 0.004f, headZ - 0.008f)
+                ), 0f, 0f, 0f, cap, segments = 26, tex = fabric)
+                b.sphere(g, 0.070f, 0f, Y(1.678f), headZ + 0.105f, cap,
+                    sx = 0.92f, sy = 0.14f, sz = 1.15f, rx = 5f, segW = 16, segH = 8)
             }
             WargaStyle.ANAK -> {
-                b.sphere(g, 0.175f, 0f, 1.76f, -0.04f, hair, sx = 0.95f, sy = 0.95f)
-                b.box(g, 0.26f, 0.07f, 0.05f, 0f, 1.80f, 0.13f, hair, rx = -10f) // poni
+                hairCap(topY = 1.745f)
+                b.sphere(g, 0.052f, 0.018f, Y(1.715f), headZ + 0.045f, hair,
+                    sx = 1.15f, sy = 0.55f, sz = 0.9f, rz = -8f, segW = 14, segH = 10)
             }
             WargaStyle.PRIA -> {
-                b.sphere(g, 0.175f, 0f, 1.765f, -0.045f, hair, sx = 0.94f, sy = 0.95f, sz = 1.0f)
-                b.box(g, 0.27f, 0.06f, 0.06f, 0f, 1.815f, 0.115f, hair, rx = -14f)
+                when (variant) {
+                    0 -> {
+                        hairCap()
+                        b.sphere(g, 0.062f, 0.014f, Y(1.718f), headZ + 0.038f, hair,
+                            sx = 1.18f, sy = 0.48f, sz = 0.92f, rz = -7f, segW = 16, segH = 10)
+                    }
+                    1 -> {
+                        // keriting pendek rapat
+                        hairCap(topY = 1.752f, rxScale = 1.07f)
+                        val puffs = listOf(
+                            Triple(-0.055f, 1.715f, 0.030f), Triple(0f, 1.738f, 0.012f),
+                            Triple(0.055f, 1.715f, 0.030f), Triple(-0.068f, 1.675f, -0.025f),
+                            Triple(0.068f, 1.675f, -0.025f)
+                        )
+                        for ((px, py, pz) in puffs) {
+                            b.sphere(g, 0.034f, px, Y(py), headZ + pz, hair, segW = 12, segH = 9)
+                        }
+                    }
+                    2 -> {
+                        // belah tengah agak panjang
+                        hairCap()
+                        for (side in listOf(-1f, 1f)) {
+                            b.capsule(g, 0.021f, Y(0.20f), side * 0.082f, Y(1.56f), headZ - 0.015f, hair, rz = side * 3f)
+                            b.sphere(g, 0.044f, side * 0.042f, Y(1.712f), headZ + 0.042f, hair,
+                                sx = 1.05f, sy = 0.52f, sz = 0.88f, rz = side * -13f, segW = 14, segH = 10)
+                        }
+                    }
+                    else -> {
+                        // cepak / buzz cut sangat tipis mengikuti kepala
+                        hairCap(topY = 1.736f, back = 0.010f, rxScale = 1.018f)
+                    }
+                }
+                if (variant == 0) {
+                    // janggut tipis mengikuti rahang
+                    b.lathe(g, listOf(
+                        lp(Y(1.492f), headRx * 0.58f, headRz * 0.62f, headZ + 0.012f),
+                        lp(Y(1.522f), headRx * 0.84f, headRz * 0.86f, headZ + 0.004f),
+                        lp(Y(1.548f), headRx * 0.92f, headRz * 0.92f, headZ - 0.004f)
+                    ), 0f, 0f, 0f, hair, segments = 22)
+                    b.capsule(g, 0.004f, 0.018f, 0f, Y(1.538f), faceZ - 0.010f, lip, rz = 90f)
+                }
             }
         }
         return g
     }
 
-    /** Daftar warga siap pakai dengan variasi warna kulit & pakaian. */
+    /**
+     * Warga siap pakai: warna muted realistis, variasi tubuh/rambut/pakaian.
+     * Indeks 6 tetap ANAK (dipakai jalur anak sekolah di dunia).
+     */
     fun presets(): List<WargaLook> = listOf(
-        WargaLook(col(0xC68863), col(0x2E6DA4), col(0x333A45), col(0x1E1A17), WargaStyle.PRIA),
-        WargaLook(col(0xA96B45), col(0xD94F30), col(0x2C3E50), col(0x141210), WargaStyle.PEMUDA_TOPI, col(0x1F8A70)),
-        WargaLook(col(0xB87A52), col(0xE8E3D5), col(0x5B4A36), col(0x3A3632), WargaStyle.BAPAK_PECI),
-        WargaLook(col(0xD9A077), col(0x7FB069), col(0x4A6741), col(0x1E1A17), WargaStyle.WANITA_HIJAB, col(0xE8B4C8)),
-        WargaLook(col(0xC68863), col(0x8E44AD), col(0x5D3A6E), col(0x241D18), WargaStyle.IBU, col(0xC0392B)),
-        WargaLook(col(0x9C6644), col(0xE86A17), col(0x2B3A4A), col(0x141210), WargaStyle.MEKANIK),
-        WargaLook(col(0xD9A077), col(0xF2C230), col(0x2E6DA4), col(0x1E1A17), WargaStyle.ANAK, col(0x2E86AB)),
-        WargaLook(col(0x8D5A3B), col(0x16A085), col(0x3B3B3B), col(0x100E0C), WargaStyle.WANITA_HIJAB, col(0x2E6DA4))
+        WargaLook(col(0xB9825E), col(0x5C6650), col(0x33373B), col(0x211A15), WargaStyle.PRIA, col(0x44546A)),
+        WargaLook(col(0x9A6A48), col(0x6B7C7A), col(0x3A4149), col(0x171310), WargaStyle.PEMUDA_TOPI, col(0x51606B)),
+        WargaLook(col(0xA97652), col(0xD8CFBB), col(0x5A4C3C), col(0x4A423C), WargaStyle.BAPAK_PECI),
+        WargaLook(col(0xC08A64), col(0x7D8B6A), col(0x59614F), col(0x211A15), WargaStyle.WANITA_HIJAB, col(0xB98A8E)),
+        WargaLook(col(0xB9825E), col(0x8A6D7B), col(0x5E4A56), col(0x2A201A), WargaStyle.IBU, col(0x7A5C48)),
+        WargaLook(col(0x8F5F3E), col(0x7A6A55), col(0x39434E), col(0x171310), WargaStyle.MEKANIK),
+        WargaLook(col(0xC08A64), col(0xB98A3E), col(0x46586B), col(0x211A15), WargaStyle.ANAK, col(0x5C6E7A)),
+        WargaLook(col(0x7E5236), col(0x5F7268), col(0x3E4448), col(0x14100D), WargaStyle.WANITA_HIJAB, col(0x6E7F8D)),
+        WargaLook(col(0xCE9A72), col(0xCFC8BA), col(0x2E3238), col(0x2E241C), WargaStyle.PRIA, col(0x5A4A5E)),
+        WargaLook(col(0x9A6A48), col(0x556B5A), col(0x33373B), col(0x14100D), WargaStyle.PEMUDA_TOPI, col(0x8C7A4A)),
+        WargaLook(col(0xC08A64), col(0xA87B7B), col(0x66505A), col(0x38251A), WargaStyle.IBU, col(0x4E6272)),
+        WargaLook(col(0x8F5F3E), col(0xB9B2A4), col(0x4C4034), col(0x5E5852), WargaStyle.BAPAK_PECI),
+        WargaLook(col(0xA97652), col(0x4E6272), col(0x2F3842), col(0x211A15), WargaStyle.PRIA, col(0x6E4A3A)),
+        WargaLook(col(0xCE9A72), col(0x9A8B72), col(0x4A4238), col(0x3A2A1E), WargaStyle.IBU, col(0x71564A)),
+        WargaLook(col(0x7E5236), col(0x6E5A4E), col(0x33302E), col(0x14100D), WargaStyle.PRIA, col(0x44546A)),
+        WargaLook(col(0xB9825E), col(0x7C8478), col(0x46586B), col(0x211A15), WargaStyle.WANITA_HIJAB, col(0x8A7A68)),
+        WargaLook(col(0x9A6A48), col(0x8C5A4A), col(0x3A4149), col(0x171310), WargaStyle.PEMUDA_TOPI, col(0x3E4A42)),
+        WargaLook(col(0xC08A64), col(0x5C6650), col(0x4A4238), col(0x2A201A), WargaStyle.ANAK, col(0x7A5C48))
     )
+
+    /** Kasir toko bangunan (rompi hijau muted + name tag). */
+    fun kasirLook(): WargaLook =
+        WargaLook(col(0xC08A64), col(0xD9D5CC), col(0x3E4A56), col(0x2A201A), WargaStyle.KASIR, col(0x4E6E58))
+
+    /** Paman Darma: batik cokelat muted, rambut uban, kacamata, sarung di bahu. */
+    fun pamanLook(): WargaLook =
+        WargaLook(col(0xA97652), col(0x8A6A4E), col(0x3E3A34), col(0xB4AEA6), WargaStyle.PAMAN, col(0xC9B18C))
 }

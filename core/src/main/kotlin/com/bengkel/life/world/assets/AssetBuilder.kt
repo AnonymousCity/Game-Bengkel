@@ -15,6 +15,7 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder
+import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import kotlin.math.cos
@@ -127,10 +128,35 @@ class AssetGroup {
         )
     }
 
+    private var cachedBoundingRadius: Float = -1f
+
+    /**
+     * Radius bola pembungkus grup (dari titik asal grup) untuk frustum
+     * culling. Dihitung sekali; part tidak berubah setelah aset dibangun.
+     */
+    val boundingRadius: Float
+        get() {
+            if (cachedBoundingRadius < 0f) {
+                var maxR = 0.5f
+                for (part in parts) {
+                    val cx = part.pos.x + part.pivotOffset.x
+                    val cy = part.pos.y + part.pivotOffset.y
+                    val cz = part.pos.z + part.pivotOffset.z
+                    val r = kotlin.math.sqrt(cx * cx + cy * cy + cz * cz) + part.radius
+                    if (r > maxR) maxR = r
+                }
+                cachedBoundingRadius = maxR * scaleFactor + 0.5f
+            }
+            return cachedBoundingRadius
+        }
+
     fun render(batch: ModelBatch, environment: Environment) {
         for (part in parts) batch.render(part.instance, environment)
     }
 }
+
+/** Satu titik profil [AssetBuilder.lathe]: tinggi lokal + jari-jari elips. */
+data class LathePoint(val y: Float, val rx: Float, val rz: Float, val z: Float = 0f, val x: Float = 0f)
 
 /**
  * Pembuat model prosedural detail (pengganti kotak prototipe).
@@ -277,12 +303,96 @@ class AssetBuilder : Disposable {
         x: Float, y: Float, z: Float, color: Color,
         rx: Float = 0f, ry: Float = 0f, rz: Float = 0f,
         sx: Float = 1f, sy: Float = 1f, sz: Float = 1f,
-        gloss: Boolean = false, emissive: Boolean = false, alpha: Float = 1f
+        gloss: Boolean = false, emissive: Boolean = false, alpha: Float = 1f,
+        segW: Int = 18, segH: Int = 14
     ): AssetPart {
-        val m = model(keyOf("sph", "$radius", color, null, gloss, emissive, alpha), false,
-            { mat -> modelBuilder.createSphere(radius * 2, radius * 2, radius * 2, 18, 14, mat, attrs) },
+        val m = model(keyOf("sph", "$radius,$segW,$segH", color, null, gloss, emissive, alpha), false,
+            { mat -> modelBuilder.createSphere(radius * 2, radius * 2, radius * 2, segW, segH, mat, attrs) },
             color, null, gloss, emissive, alpha)
         return add(group, m, x, y, z, rx, ry, rz, sx, sy, sz, radius * maxOf(sx, sy, sz))
+    }
+
+    /**
+     * Mesh lathe berprofil elips (torso/kaki/lengan/kepala manusia):
+     * jauh lebih natural daripada tumpukan sphere. Profil dari bawah ke
+     * atas, hadap +Z, UV melingkar untuk tekstur kain.
+     */
+    fun lathe(
+        group: AssetGroup, profile: List<LathePoint>,
+        x: Float, y: Float, z: Float, color: Color,
+        rx: Float = 0f, ry: Float = 0f, rz: Float = 0f,
+        segments: Int = 20, tex: String? = null, gloss: Boolean = false,
+        emissive: Boolean = false, alpha: Float = 1f,
+        sx: Float = 1f, sy: Float = 1f, sz: Float = 1f
+    ): AssetPart {
+        val dims = profile.joinToString(";") { "${it.y},${it.rx},${it.rz},${it.z},${it.x}" } + "|$segments"
+        val m = model(keyOf("lathe", dims, color, tex, gloss, emissive, alpha), false,
+            { mat -> createLathe(profile, segments, mat) },
+            color, tex, gloss, emissive, alpha)
+        val radius = profile.maxOf { maxOf(it.rx, it.rz) }
+        return add(group, m, x, y, z, rx, ry, rz, sx, sy, sz, radius)
+    }
+
+    private fun createLathe(profile: List<LathePoint>, segments: Int, material: Material): Model {
+        modelBuilder.begin()
+        val part = modelBuilder.part("lathe", GL20.GL_TRIANGLES, attrs, material)
+        val yMin = profile.minOf { it.y }
+        val ySpan = (profile.maxOf { it.y } - yMin).coerceAtLeast(0.001f)
+        val rings = mutableListOf<ShortArray>()
+        for ((idx, p) in profile.withIndex()) {
+            // Kemiringan profil (dr/dy) dari titik tetangga, supaya normal
+            // mengikuti taper bahu/pinggang/siku dan shading tidak patah
+            // seperti balok di tiap ring.
+            val prev = profile[(idx - 1).coerceAtLeast(0)]
+            val next = profile[(idx + 1).coerceAtMost(profile.size - 1)]
+            val dy = (next.y - prev.y).coerceAtLeast(0.001f)
+            val slopeX = (next.rx - prev.rx) / dy
+            val slopeZ = (next.rz - prev.rz) / dy
+            val ring = ShortArray(segments + 1)
+            for (i in 0..segments) {
+                val t = i.toFloat() / segments
+                val a = t * Math.PI * 2.0
+                val sa = kotlin.math.sin(a); val ca = kotlin.math.cos(a)
+                val vx = (sa * p.rx).toFloat() + p.x
+                val vz = (ca * p.rz).toFloat() + p.z
+                var nx = (sa / p.rx.coerceAtLeast(0.001f)).toFloat()
+                var nz = (ca / p.rz.coerceAtLeast(0.001f)).toFloat()
+                var ny = (-(sa * sa * slopeX + ca * ca * slopeZ)).toFloat()
+                val nl = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.001f)
+                nx /= nl; ny /= nl; nz /= nl
+                val info = MeshPartBuilder.VertexInfo()
+                    .setPos(vx, p.y, vz)
+                    .setNor(nx, ny, nz)
+                    .setUV(t * 3f, (p.y - yMin) / ySpan * 2f)
+                ring[i] = part.vertex(info)
+            }
+            rings.add(ring)
+        }
+        for (r in 0 until rings.size - 1) {
+            for (i in 0 until segments) {
+                val a = rings[r][i]; val b = rings[r][i + 1]
+                val c = rings[r + 1][i + 1]; val d = rings[r + 1][i]
+                part.triangle(a, b, c)
+                part.triangle(a, c, d)
+            }
+        }
+        // tutup ujung bila profil tidak meruncing ke nol
+        fun cap(p: LathePoint, ring: ShortArray, up: Boolean) {
+            if (p.rx < 0.004f && p.rz < 0.004f) return
+            val center = part.vertex(
+                MeshPartBuilder.VertexInfo()
+                    .setPos(p.x, p.y, p.z)
+                    .setNor(0f, if (up) 1f else -1f, 0f)
+                    .setUV(0.5f, if (up) 1f else 0f)
+            )
+            for (i in 0 until segments) {
+                if (up) part.triangle(center, ring[i], ring[i + 1])
+                else part.triangle(center, ring[i + 1], ring[i])
+            }
+        }
+        cap(profile.first(), rings.first(), up = false)
+        cap(profile.last(), rings.last(), up = true)
+        return modelBuilder.end()
     }
 
     fun cone(
