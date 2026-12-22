@@ -3,6 +3,7 @@ package com.bengkel.life.save
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Preferences
 import com.badlogic.gdx.graphics.Color
+import com.bengkel.life.progress.WorkshopFacilityUpgrade
 import com.bengkel.life.progress.WorkshopUpgradeType
 import com.bengkel.life.quest.QuestSystem
 import com.bengkel.life.story.StorySystem
@@ -48,10 +49,14 @@ data class LoadedPlayerState(
 }
 
 /**
- * Simpan/muat permainan (v9).
+ * Simpan/muat permainan (v11).
  *
- * - save_version=9; save lama tanpa versi tetap dimuat (migrasi rupiah
+ * - save_version=11; save lama tanpa versi tetap dimuat (migrasi rupiah
  *   kecil + tahap quest NPC ditangani QuestSystem.importStatuses).
+ * - v11 menambah workshop_exp + facilities_csv. Save lama tanpa
+ *   workshop_exp: level bengkel dipertahankan apa adanya dan EXP awal
+ *   dihitung dari completed_jobs (sisa (jobs x 10) terhadap ambang level
+ *   saat ini, selalu di bawah ambang) sehingga tidak langsung naik level.
  * - Posisi pemain, antrean pelanggan + order aktif, nextOrderId, dan
  *   uncle_chat_count ikut tersimpan.
  * - Tahan korup: setiap field dibaca defensif (try/catch + clamp);
@@ -65,7 +70,7 @@ class SaveLoadSystem(
     private val prefsName: String = "bengkel_life_simulator_save_v1"
 ) {
     companion object {
-        const val CURRENT_SAVE_VERSION = 10
+        const val CURRENT_SAVE_VERSION = 11
     }
 
     /** Posisi pemain dari load terakhir (SPAWN untuk save lama tanpa posisi). */
@@ -138,9 +143,13 @@ class SaveLoadSystem(
             p.putInteger("mechanic_level", serviceSystem.progression.mechanicLevel)
             p.putInteger("mechanic_xp", serviceSystem.progression.mechanicXp)
             p.putInteger("workshop_level", serviceSystem.progression.workshopLevel)
+            p.putInteger("workshop_exp", serviceSystem.progression.workshopExp)
             p.putInteger("reputation", serviceSystem.progression.reputation)
             val upgradesCsv = serviceSystem.progression.getOwnedUpgrades().joinToString(",") { it.name }
             p.putString("upgrades_csv", upgradesCsv)
+            val facilitiesCsv = serviceSystem.progression.getOwnedFacilities()
+                .sortedBy { it.ordinal }.joinToString(",") { it.name }
+            p.putString("facilities_csv", facilitiesCsv)
 
             // Karyawan
             val hiredCsv = serviceSystem.employees.getHiredEmployees().joinToString(";") {
@@ -160,6 +169,7 @@ class SaveLoadSystem(
 
             // Buka/tutup bengkel, tas, promosi medsos
             p.putString("player_name", serviceSystem.playerName)
+            p.putString("workshop_name", serviceSystem.workshopName)
             p.putBoolean("name_chosen", serviceSystem.nameChosen)
             p.putBoolean("workshop_open", serviceSystem.isWorkshopOpen)
             p.putBoolean("intro_done", serviceSystem.introDone)
@@ -252,12 +262,31 @@ class SaveLoadSystem(
                 .split(",")
                 .mapNotNull { token -> WorkshopUpgradeType.entries.find { it.name == token.trim() } }
                 .toSet()
+            val ownedFacilities = safeString(p, "facilities_csv", "")
+                .split(",")
+                .mapNotNull { token -> WorkshopFacilityUpgrade.entries.find { it.name == token.trim() } }
+                .toSet()
+            val savedWorkshopLevel = safeInt(p, "workshop_level", 1).coerceIn(1, 20)
+            val expThreshold = savedWorkshopLevel * 100
+            // Save lama (sebelum v11) belum punya workshop_exp: level
+            // dipertahankan, EXP awal = sisa (completed_jobs x 10 EXP)
+            // terhadap ambang level saat ini, selalu di bawah ambang
+            // sehingga memuat save lama tidak langsung menaikkan level.
+            val completedJobsSaved = safeInt(p, "completed_jobs", 0).coerceIn(0, 1_000_000)
+            val legacyExp = ((completedJobsSaved.toLong() * 10L) % expThreshold).toInt()
+            val savedWorkshopExp = if (safeContains(p, "workshop_exp")) {
+                safeInt(p, "workshop_exp", legacyExp).coerceIn(0, expThreshold - 1)
+            } else {
+                legacyExp
+            }
             serviceSystem.progression.restoreState(
                 mechanicLevel = safeInt(p, "mechanic_level", 1).coerceIn(1, 20),
                 mechanicXp = safeInt(p, "mechanic_xp", 0).coerceIn(0, 1_000_000),
-                workshopLevel = safeInt(p, "workshop_level", 1).coerceIn(1, 20),
+                workshopLevel = savedWorkshopLevel,
                 reputation = safeInt(p, "reputation", 12).coerceIn(0, 1000),
-                upgrades = ownedUpgrades
+                upgrades = ownedUpgrades,
+                workshopExp = savedWorkshopExp,
+                facilities = ownedFacilities
             )
         }
 
@@ -331,7 +360,8 @@ class SaveLoadSystem(
                     }
                     order
                 }
-                .take(if (active != null) 4 else 5)
+                // Kapasitas mengikuti fasilitas WORKSHOP_LUAS (7) / dasar (5).
+                .take(serviceSystem.maxQueueCapacity - if (active != null) 1 else 0)
             val maxId = (queued.map { it.id } + listOfNotNull(active?.id)).maxOrNull() ?: 0
             val nextId = maxOf(safeInt(p, "next_order_id", maxId + 1), maxId + 1, 1)
                 .coerceAtMost(1_000_000)
@@ -368,7 +398,10 @@ class SaveLoadSystem(
                     safeInt(p, "total_debt_paid", 0).coerceIn(0, 10_000_000)
                 } else {
                     null // save lama: diestimasi di restoreExtras dari sisa utang
-                }
+                },
+                // Save lama tanpa nama bengkel: default "Bengkel Life",
+                // disanitasi di restoreExtras.
+                workshopNameSaved = safeString(p, "workshop_name", "Bengkel Life")
             )
         }
 

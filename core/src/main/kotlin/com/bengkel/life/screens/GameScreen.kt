@@ -41,6 +41,7 @@ import com.bengkel.life.interaction.WorldInteractionSystem
 import com.bengkel.life.inventory.ShopItem
 import com.bengkel.life.physics.BulletPhysicsWorld
 import com.bengkel.life.player.FirstPersonController
+import com.bengkel.life.progress.WorkshopFacilityUpgrade
 import com.bengkel.life.progress.WorkshopUpgradeType
 import com.bengkel.life.quest.QuestCategory
 import com.bengkel.life.quest.QuestStage
@@ -73,7 +74,7 @@ class GameScreen(
 ) : ScreenAdapter() {
 
     private enum class ManagementTab { FINANCE, UPGRADES, EMPLOYEES, STORY_QUEST, WORLD_MAP }
-    private enum class PhoneApp { BERITA, MEDSOS, REKRUT, TELEPON, BANK, PETA, ATUR }
+    private enum class PhoneApp { BERITA, MEDSOS, REKRUT, TELEPON, BANK, PETA, UPGRADE, ATUR }
 
     private val physicsWorld = BulletPhysicsWorld()
     private val world3D = WorkshopWorld3D(physicsWorld)
@@ -408,6 +409,25 @@ class GameScreen(
     private val serviceProgressTitle = Label("", compactWhiteStyle)
     private val serviceProgressDetail = Label("", compactYellowStyle)
     private lateinit var serviceProgressFill: Image
+    // Bar EXP bengkel kecil di panel info HUD (v11).
+    private val workshopExpFill = Image(
+        roundedDrawable(Color(0.95f, 0.60f, 0.16f, 1f), 6)
+    ).apply { setOrigin(0f, 0f) }
+    // Banner naik level bengkel (v11): tengah-atas, tidak memblokir kontrol.
+    private val levelUpPanel = Table()
+    private val levelUpTitle = Label("", whiteTitleStyle).apply { setAlignment(Align.center) }
+    private val levelUpSub = Label("", smallStyle).apply {
+        setWrap(true); setAlignment(Align.center)
+    }
+    private var levelUpTimer = 0f
+    /** Level terakhir yang terlihat refresh; null = load awal (tanpa banner). */
+    private var lastKnownWorkshopLevel: Int? = null
+    /** Fasilitas menunggu konfirmasi beli di aplikasi Upgrade HP. */
+    private var pendingFacility: WorkshopFacilityUpgrade? = null
+    private var phoneScrollPane: ScrollPane? = null
+    // Ganti nama bengkel di HP > Atur (v11).
+    private var editingWorkshopName = false
+    private val workshopNameErrorLabel = Label("", smallRedStyle).apply { setWrap(true) }
     private val bubblePanel = Table()
     private val bubbleLabel = Label("", notifTextStyle).apply { setWrap(true) }
     private val lockableButtons = mutableListOf<Actor>()
@@ -447,6 +467,7 @@ class GameScreen(
 
     private val nameOverlay: Table
     private val nameField: TextField
+    private val workshopNameField: TextField
     private val nameErrorLabel: Label
     private var isNameOpen = false
     private val pauseContentTable = Table()
@@ -531,7 +552,7 @@ class GameScreen(
         phoneTitleLabel = Label("HP", phoneTitleStyle)
         phoneClockLabel = Label("", smallStyle)
         objectiveLabels = List(6) { Label("", objectiveNormalStyle).apply { setWrap(true) } }
-        objectiveTitleLabel = Label("TUJUAN HARI INI", compactYellowStyle)
+        objectiveTitleLabel = Label("TUJUAN HARI INI", compactYellowStyle).apply { setEllipsis(true) }
         dialogueSpeakerLabel = Label("", titleStyle)
         dialogueTextLabel = Label("", labelStyle).apply { setWrap(true) }
         val nameFieldStyle = TextField.TextFieldStyle().apply {
@@ -546,6 +567,15 @@ class GameScreen(
             maxLength = 16
             setTextFieldListener { _, key ->
                 if (key == '\n' || key == '\r') confirmPlayerName()
+            }
+        }
+        workshopNameField = TextField("", nameFieldStyle).apply {
+            messageText = "Nama bengkel baru..."
+            // Batas ketik longgar agar validasi >24 bisa ditampilkan,
+            // bukan diam-diam terpotong.
+            maxLength = 32
+            setTextFieldListener { _, key ->
+                if (key == '\n' || key == '\r') confirmWorkshopRename()
             }
         }
         nameErrorLabel = Label("", smallRedStyle)
@@ -742,6 +772,23 @@ class GameScreen(
             add(shadowWrap(card)).left().bottom()
         }
         hudStage.addActor(toastPanel)
+        // Banner naik level: lapisan atas, murni visual (sentuh tembus).
+        levelUpPanel.apply {
+            touchable = Touchable.disabled
+            setFillParent(true)
+            align(Align.top)
+            padTop(58f)
+            val card = Table().apply {
+                touchable = Touchable.disabled
+                background = themeHeader
+                pad(12f, 22f, 14f, 22f)
+                add(levelUpTitle).width(560f).center().row()
+                add(levelUpSub).width(560f).center().padTop(4f).row()
+            }
+            add(shadowWrap(card)).top()
+            isVisible = false
+        }
+        hudStage.addActor(levelUpPanel)
         // Awal permainan: isi nama karakter dulu, lalu berbincang dengan Paman
         if (!serviceSystem.nameChosen) showNameEntry()
         else if (!serviceSystem.introDone) showDialogue()
@@ -858,6 +905,12 @@ class GameScreen(
         if (!objectiveMinimized) {
             infoPanel.add(moneyLabel).width(242f).left().padTop(1f).row()
             infoPanel.add(levelLabel).width(242f).left().padTop(1f).row()
+            val expBarBg = Table().apply {
+                background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.95f), 6)
+                pad(2f)
+                add(workshopExpFill).width(234f).height(7f).left()
+            }
+            infoPanel.add(expBarBg).width(242f).left().padTop(3f).row()
             infoPanel.add(divider()).width(242f).height(2f).padTop(5f).padBottom(3f).row()
             infoPanel.add(objectiveTitleLabel).width(242f).left().row()
             for (label in objectiveLabels) {
@@ -996,7 +1049,7 @@ class GameScreen(
             .width(448f).left().padBottom(14f).row()
         card.add(
             Label(
-                "Kamu baru pulang ke Kota Bengkel untuk melanjutkan bengkel ayahmu.\n" +
+                "Kamu baru pulang ke Kota Aether City untuk melanjutkan bengkel ayahmu.\n" +
                     "Tulis nama karaktermu (maks. 16 karakter):",
                 smallStyle
             ).apply { setWrap(true) }
@@ -1040,6 +1093,36 @@ class GameScreen(
             showToast(serviceSystem.lastStatusMessage)
         } else {
             nameErrorLabel.setText("Nama tidak boleh kosong (1-16 huruf/angka/spasi).")
+        }
+    }
+
+    /** Simpan nama bengkel dari HP > Atur; validasi tampil di bawah input. */
+    private fun confirmWorkshopRename() {
+        if (!editingWorkshopName) return
+        val newName = workshopNameField.text.trim()
+        when {
+            newName.isEmpty() ->
+                workshopNameErrorLabel.setText("Nama bengkelnya jangan kosong ya, isi dulu.")
+            newName.length > 24 ->
+                workshopNameErrorLabel.setText(
+                    "Kepanjangan nih — maksimal 24 karakter (sekarang ${newName.length})."
+                )
+            serviceSystem.renameWorkshop(newName) -> {
+                editingWorkshopName = false
+                workshopNameErrorLabel.setText("")
+                hudStage.keyboardFocus = null
+                Gdx.input.setOnscreenKeyboardVisible(false)
+                phoneStatusLabel.setText(serviceSystem.lastStatusMessage)
+                rebuildPhoneContent()
+                refreshHudText()
+            }
+            else -> {
+                val msg = serviceSystem.lastStatusMessage.ifBlank {
+                    "Nama itu belum bisa dipakai, coba nama lain ya."
+                }
+                workshopNameErrorLabel.setText(msg)
+                phoneStatusLabel.setText(msg)
+            }
         }
     }
 
@@ -1104,10 +1187,10 @@ class GameScreen(
         if (info != null) { showNpcDialogue(info); return }
         showToast(
             when (npcId) {
-                "wijaya" -> "Pak Wijaya: \"Jaga bengkelmu baik-baik, ${serviceSystem.playerName}.\""
+                "wijaya" -> "Pak Wijaya: \"Jaga ${serviceSystem.workshopName} baik-baik, ${serviceSystem.playerName}.\""
                 "ratna" -> "Bu Ratna: \"Stok suku cadang aman. Mampir ke toko kalau butuh apa-apa.\""
-                "bara" -> "Bara: \"Hmph. Bengkelmu masih buka juga rupanya.\""
-                "dito" -> "Dito: \"Taman ini enak buat istirahat. Bengkelmu makin ramai ya!\""
+                "bara" -> "Bara: \"Hmph. ${serviceSystem.workshopName} masih buka juga rupanya.\""
+                "dito" -> "Dito: \"Taman ini enak buat istirahat. ${serviceSystem.workshopName} makin ramai ya!\""
                 else -> "Tidak ada yang perlu dibicarakan sekarang."
             }
         )
@@ -1196,6 +1279,8 @@ class GameScreen(
         phoneOverlay.isVisible = open
         if (open) {
             phoneShowHome = true
+            pendingFacility = null
+            editingWorkshopName = false
             phoneStatusLabel.setText("")
             rebuildPhoneContent()
         }
@@ -1412,6 +1497,55 @@ class GameScreen(
         )
         order.progressSeconds = order.effectiveDurationSec * 0.55f
         serviceSystem.restoreOrders(emptyList(), order, 1000)
+        refreshHudText()
+    }
+
+    /** Preview v11: aplikasi HP Upgrade dalam 3 keadaan. */
+    fun upgradePreview(state: String) {
+        closeAllOverlays()
+        finishIntroPreview()
+        val prog = serviceSystem.progression
+        when (state) {
+            "locked" -> prog.restoreState(1, 0, 1, 12, emptySet(), workshopExp = 40)
+            "available" -> {
+                prog.restoreState(1, 0, 2, 12, emptySet(), workshopExp = 60)
+                if (serviceSystem.economy.cash < 8000) {
+                    serviceSystem.economy.recordServiceIncome(8000 - serviceSystem.economy.cash)
+                }
+            }
+            "bought" -> prog.restoreState(
+                1, 0, 3, 12, emptySet(), workshopExp = 120,
+                facilities = setOf(
+                    com.bengkel.life.progress.WorkshopFacilityUpgrade.WORKSHOP_LUAS,
+                    com.bengkel.life.progress.WorkshopFacilityUpgrade.KANTIN
+                )
+            )
+        }
+        currentPhoneApp = PhoneApp.UPGRADE
+        togglePhone(true)
+        phoneShowHome = false
+        rebuildPhoneContent()
+        refreshHudText()
+    }
+
+    /** Preview v11: banner naik level bengkel + HUD EXP. */
+    fun levelUpPreview() {
+        closeAllOverlays()
+        finishIntroPreview()
+        refreshHudText()
+        serviceSystem.progression.addWorkshopExp(100)
+        refreshHudText()
+    }
+
+    /** Preview v11: ganti nama bengkel di HP > Atur. */
+    fun renameWorkshopPreview() {
+        closeAllOverlays()
+        finishIntroPreview()
+        serviceSystem.renameWorkshop("Bengkel Asep Jaya")
+        currentPhoneApp = PhoneApp.ATUR
+        togglePhone(true)
+        phoneShowHome = false
+        rebuildPhoneContent()
         refreshHudText()
     }
 
@@ -1824,6 +1958,7 @@ class GameScreen(
             setScrollingDisabled(true, false)
             setFadeScrollBars(true)
         }
+        phoneScrollPane = scroll
         screen.add(scroll).width(340f).height(424f).expand().fill().top().row()
         screen.add(phoneStatusLabel).width(340f).left().padTop(6f).row()
         // Bilah navigasi bawah: Kembali + Home
@@ -1847,6 +1982,25 @@ class GameScreen(
             add(shadowWrap(frame)).height(624f)
         }
         return container
+    }
+
+    /** Fasilitas yang levelnya sudah tercapai tapi belum dibangun. */
+    private fun facilityUnlocked(f: WorkshopFacilityUpgrade): Boolean {
+        val prog = serviceSystem.progression
+        return !prog.hasFacility(f) && prog.workshopLevel >= f.minWorkshopLevel
+    }
+
+    /** Ada upgrade fasilitas yang bisa langsung dibangun dengan kas saat ini. */
+    private fun hasAffordableFacility(): Boolean =
+        WorkshopFacilityUpgrade.entries.any {
+            facilityUnlocked(it) && serviceSystem.economy.cash >= it.cost
+        }
+
+    /** Servis lagi menuju level bengkel berikutnya (10 EXP per servis). */
+    private fun servicesToNextWorkshopLevel(): Int {
+        val prog = serviceSystem.progression
+        val remaining = prog.expForNextWorkshopLevel - prog.workshopExp
+        return if (remaining <= 0) 0 else (remaining + 9) / 10
     }
 
     private fun phoneIcon(symbol: String, label: String, color: Color, badge: Boolean, app: PhoneApp): Table {
@@ -1887,24 +2041,27 @@ class GameScreen(
         val logoText = Table()
         logoText.add(Label("BENGKEL LIFE", whiteTitleStyle).apply { setEllipsis(true) })
             .width(256f).left().row()
-        logoText.add(Label("Halo, $name!", smallStyle).apply { setEllipsis(true) })
-            .width(256f).left()
+        logoText.add(
+            Label(serviceSystem.workshopName, smallStyle).apply { setEllipsis(true) }
+        ).width(256f).left()
         logoRow.add(logoText).left()
         phoneContentTable.add(logoRow).width(324f).left().padTop(2f).padBottom(4f).row()
         phoneContentTable.add(
-            Label(serviceSystem.dayCycle.getFormattedClock() + "  •  Kota Bengkel", smallStyle).apply { setWrap(true) }
+            Label("Halo, $name!  •  " + serviceSystem.dayCycle.getFormattedClock() + "  •  Kota Aether City", smallStyle).apply { setWrap(true) }
         ).width(324f).left().padBottom(8f).row()
         // Kartu notifikasi inovatif: tunggakan / promosi / status bengkel
         val eco = serviceSystem.economy
         val notif = when {
             eco.unpaidBills > 0 ->
-                "Notifikasi: tunggakan ${fmtRp(eco.unpaidBills)} belum dibayar. Buka Bank untuk melunasi."
+                "Eh, ada tunggakan ${fmtRp(eco.unpaidBills)} yang belum dibayar. Mampir ke aplikasi Bank ya, biar nggak makin numpuk."
+            hasAffordableFacility() ->
+                "Kabar baik: ada fasilitas baru yang sudah bisa dibangun. Cek aplikasi Upgrade, kasmu lagi cukup tuh."
             serviceSystem.isPromoActive ->
-                "Notifikasi: promosi bengkel sedang tayang, pelanggan datang lebih cepat!"
+                "Promosi ${serviceSystem.workshopName} lagi tayang nih, pelanggan bakal datang lebih cepat. Siap-siap ya!"
             !serviceSystem.isWorkshopOpen ->
-                "Notifikasi: bengkel masih TUTUP. Tekan BUKA BENGKEL untuk mulai menerima pelanggan."
+                "${serviceSystem.workshopName} masih tutup. Tekan BUKA BENGKEL kalau sudah siap terima pelanggan."
             else ->
-                "Notifikasi: sewa mingguan ${fmtRp(eco.weeklyRentCost)} jatuh tempo akhir Hari ${eco.nextWeeklyRentDay(serviceSystem.dayCycle.currentDay)}."
+                "Pengingat santai: sewa mingguan ${fmtRp(eco.weeklyRentCost)} jatuh tempo akhir Hari ${eco.nextWeeklyRentDay(serviceSystem.dayCycle.currentDay)}. Sisihkan dari sekarang ya."
         }
         val notifCard = Table().apply {
             background = gradientRoundedDrawable(
@@ -1923,6 +2080,7 @@ class GameScreen(
             phoneIcon("TL", "Telepon", Color(0.25f, 0.80f, 0.35f, 1f), false, PhoneApp.TELEPON),
             phoneIcon("BK", "Bank", Color(0.95f, 0.65f, 0.12f, 1f), eco.unpaidBills > 0, PhoneApp.BANK),
             phoneIcon("PT", "Peta", Color(0.30f, 0.65f, 0.95f, 1f), false, PhoneApp.PETA),
+            phoneIcon("UP", "Upgrade", Color(0.55f, 0.32f, 0.85f, 1f), hasAffordableFacility(), PhoneApp.UPGRADE),
             phoneIcon("AT", "Atur", Color(0.45f, 0.48f, 0.58f, 1f), false, PhoneApp.ATUR)
         )
         icons.forEachIndexed { i, cell ->
@@ -1931,7 +2089,7 @@ class GameScreen(
         }
         phoneContentTable.add(grid).left().row()
         phoneContentTable.add(
-            Label("Ketuk ikon aplikasi. Tanda ! = perlu perhatian.", smallStyle)
+            Label("Ketuk ikonnya buat buka aplikasi. Kalau ada tanda !, berarti ada yang lagi nunggu perhatianmu.", smallStyle)
                 .apply { setWrap(true) }
         ).width(332f).left().padTop(8f).row()
     }
@@ -1945,6 +2103,12 @@ class GameScreen(
     }
 
     private fun rebuildPhoneContent() {
+        // Pindah aplikasi/home saat mengetik nama: tutup keyboard-nya.
+        if (editingWorkshopName && (phoneShowHome || currentPhoneApp != PhoneApp.ATUR)) {
+            editingWorkshopName = false
+            hudStage.keyboardFocus = null
+            Gdx.input.setOnscreenKeyboardVisible(false)
+        }
         phoneContentTable.clearChildren()
         phoneClockLabel.setText(serviceSystem.dayCycle.getFormattedClock())
         if (phoneShowHome) {
@@ -1959,6 +2123,7 @@ class GameScreen(
                 PhoneApp.TELEPON -> "Telepon"
                 PhoneApp.BANK -> "Bank"
                 PhoneApp.PETA -> "Peta Kota"
+                PhoneApp.UPGRADE -> "Upgrade Fasilitas"
                 PhoneApp.ATUR -> "Pengaturan"
             }
         )
@@ -1999,7 +2164,7 @@ class GameScreen(
                 val hired = serviceSystem.employees.getHiredEmployees().size
                 val maxSlot = serviceSystem.progression.workshopLevel
                 phoneContentTable.add(
-                    Label("Karyawan: $hired/$maxSlot slot (naikkan Lv. Bengkel untuk slot baru)", smallStyle).apply { setWrap(true) }
+                    Label("Karyawan: $hired/$maxSlot slot. Slot nambah tiap level bengkel naik — level naik dari EXP servis yang beres.", smallStyle).apply { setWrap(true) }
                 ).width(324f).left().padBottom(6f).row()
                 for (emp in serviceSystem.employees.getAllCandidates()) {
                     val info = "${emp.name} — ${emp.specialty.displayName}\n" +
@@ -2097,7 +2262,196 @@ class GameScreen(
                         .apply { setWrap(true) }
                 ).width(324f).left().padTop(6f).row()
             }
+            PhoneApp.UPGRADE -> {
+                val prog = serviceSystem.progression
+                val cash = serviceSystem.economy.cash
+                val expNeed = prog.expForNextWorkshopLevel
+                val servicesLeft = servicesToNextWorkshopLevel()
+                // Header: level + EXP + kas, ringkas selebar layar HP.
+                val headerCard = Table().apply {
+                    background = themeCardAlt
+                    pad(10f, 12f, 10f, 12f)
+                }
+                headerCard.add(
+                    Label("${serviceSystem.workshopName} — Lv.${prog.workshopLevel}", promptStyle).apply { setWrap(true) }
+                ).width(308f).left().row()
+                headerCard.add(
+                    Label(
+                        if (servicesLeft > 0)
+                            "EXP ${prog.workshopExp}/$expNeed — $servicesLeft servis lagi ke Lv.${prog.workshopLevel + 1}"
+                        else
+                            "EXP ${prog.workshopExp}/$expNeed — sebentar lagi naik ke Lv.${prog.workshopLevel + 1}",
+                        smallStyle
+                    ).apply { setWrap(true) }
+                ).width(308f).left().padTop(2f).row()
+                val expFill = Image(roundedDrawable(Color(0.95f, 0.60f, 0.16f, 1f), 8)).apply {
+                    setOrigin(0f, 0f)
+                    scaleX = if (expNeed > 0)
+                        (prog.workshopExp.toFloat() / expNeed).coerceIn(0.02f, 1f) else 1f
+                }
+                val expBar = Table().apply {
+                    background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.95f), 8)
+                    pad(3f)
+                    add(expFill).width(296f).height(12f).left()
+                }
+                headerCard.add(expBar).width(308f).left().padTop(6f).row()
+                headerCard.add(
+                    Label("Kas: ${fmtRp(cash)}", smallStyle).apply { setWrap(true) }
+                ).width(308f).left().padTop(6f).row()
+                headerCard.add(
+                    Label(
+                        "Tiap servis yang beres nambah 10 EXP. Level naik, fasilitas baru kebuka — tinggal bangun pakai kas di bawah ini.",
+                        compactWhiteStyle
+                    ).apply { setWrap(true) }
+                ).width(308f).left().padTop(4f).row()
+                phoneContentTable.add(headerCard).width(332f).left().padBottom(10f).row()
+
+                // Konfirmasi beli: muncul di atas daftar, tidak menutup HP.
+                pendingFacility?.let { f ->
+                    val confirmCard = Table().apply {
+                        background = themeCardAlt
+                        pad(10f, 12f, 10f, 12f)
+                    }
+                    confirmCard.add(
+                        Label("Bangun ${f.displayName}?", promptStyle).apply { setWrap(true) }
+                    ).width(308f).left().row()
+                    confirmCard.add(
+                        Label(
+                            "Harganya ${fmtRp(f.cost)}. Kasmu sekarang ${fmtRp(cash)}, " +
+                                "jadi sisa kas setelah bangun: ${fmtRp(cash - f.cost)}.",
+                            smallStyle
+                        ).apply { setWrap(true) }
+                    ).width(308f).left().padTop(4f).row()
+                    val confirmRow = Table()
+                    confirmRow.add(actionButton("YA, BANGUN", styleGreen) {
+                        pendingFacility = null
+                        phoneAction { serviceSystem.buyFacilityUpgrade(f) }
+                    }).size(148f, 48f).padRight(12f)
+                    confirmRow.add(actionButton("BATAL", styleDark) {
+                        pendingFacility = null
+                        phoneStatusLabel.setText("Oke, dibatalkan. Uangnya tetap aman di kas.")
+                        rebuildPhoneContent()
+                    }).size(148f, 48f)
+                    confirmCard.add(confirmRow).left().padTop(10f).row()
+                    phoneContentTable.add(confirmCard).width(332f).left().padBottom(10f).row()
+                }
+
+                for (f in WorkshopFacilityUpgrade.entries) {
+                    val owned = prog.hasFacility(f)
+                    val unlocked = prog.workshopLevel >= f.minWorkshopLevel
+                    val affordable = cash >= f.cost
+                    val card = Table().apply {
+                        background = themeCardAlt
+                        pad(10f, 12f, 10f, 12f)
+                    }
+                    card.add(
+                        Label(f.displayName, promptStyle).apply { setWrap(true) }
+                    ).width(308f).left().row()
+                    card.add(
+                        Label("Syarat Bengkel Lv.${f.minWorkshopLevel}  •  ${fmtRp(f.cost)}", smallStyle)
+                            .apply { setWrap(true) }
+                    ).width(308f).left().padTop(2f).row()
+                    card.add(
+                        Label("${f.description}\nManfaat: ${f.benefitLabel}", compactWhiteStyle)
+                            .apply { setWrap(true) }
+                    ).width(308f).left().padTop(4f).row()
+                    when {
+                        owned -> card.add(
+                            Label("Sudah Dibeli — sudah terpasang di bengkelmu.", compactGreenStyle)
+                                .apply { setWrap(true) }
+                        ).width(308f).left().padTop(8f).row()
+                        !unlocked -> card.add(
+                            Label(
+                                "Terkunci — butuh Bengkel Lv.${f.minWorkshopLevel} dulu. " +
+                                    "Terus beresin servis ya, EXP-nya ngumpul sendiri.",
+                                compactRedStyle
+                            ).apply { setWrap(true) }
+                        ).width(308f).left().padTop(8f).row()
+                        else -> {
+                            val actionRow = Table()
+                            actionRow.add(
+                                Label(
+                                    if (affordable) "Tersedia — siap dibangun."
+                                    else "Tersedia, tapi kas kurang ${fmtRp(f.cost - cash)} lagi.",
+                                    if (affordable) compactGreenStyle else compactRedStyle
+                                ).apply { setWrap(true) }
+                            ).width(186f).left().padRight(10f)
+                            if (affordable) {
+                                actionRow.add(actionButton("BELI", styleOrange) {
+                                    pendingFacility = f
+                                    phoneStatusLabel.setText("")
+                                    rebuildPhoneContent()
+                                    // Kartu konfirmasi ada di atas daftar: gulir ke atas
+                                    // supaya langsung terlihat, tidak tersembunyi di bawah.
+                                    phoneScrollPane?.let {
+                                        it.validate(); it.scrollY = 0f; it.updateVisualScroll()
+                                    }
+                                }).size(112f, 48f)
+                            } else {
+                                // Tampak nonaktif; diketuk tetap menjelaskan kekurangannya.
+                                actionRow.add(actionButton("BELI", styleDark) {
+                                    phoneStatusLabel.setText(
+                                        "Kasmu belum cukup buat ${f.displayName}. " +
+                                            "Kurang ${fmtRp(f.cost - cash)} lagi — beresin beberapa servis dulu ya."
+                                    )
+                                }).size(112f, 48f)
+                            }
+                            card.add(actionRow).left().padTop(8f).row()
+                        }
+                    }
+                    phoneContentTable.add(card).width(332f).left().padBottom(10f).row()
+                }
+            }
             PhoneApp.ATUR -> {
+                // Nama bengkel (v11): tampil di papan fasad, header HP, HUD.
+                val nameCard = Table().apply {
+                    background = themeCardAlt
+                    pad(10f, 12f, 10f, 12f)
+                }
+                nameCard.add(Label("Nama Bengkel", promptStyle).apply { setWrap(true) })
+                    .width(300f).left().row()
+                nameCard.add(
+                    Label(serviceSystem.workshopName, labelStyle).apply { setWrap(true) }
+                ).width(300f).left().padTop(2f).row()
+                nameCard.add(
+                    Label(
+                        "Nama ini yang tampil di papan depan bengkelmu. " +
+                            "Mau ganti biar makin terasa punyamu sendiri? Boleh banget.",
+                        compactWhiteStyle
+                    ).apply { setWrap(true) }
+                ).width(300f).left().padTop(4f).row()
+                if (!editingWorkshopName) {
+                    nameCard.add(actionButton("GANTI NAMA", styleOrange) {
+                        editingWorkshopName = true
+                        workshopNameField.text = serviceSystem.workshopName
+                        workshopNameErrorLabel.setText("")
+                        rebuildPhoneContent()
+                        hudStage.keyboardFocus = workshopNameField
+                        workshopNameField.cursorPosition = workshopNameField.text.length
+                        // Fokus programatik tidak otomatis membuka keyboard Android.
+                        Gdx.input.setOnscreenKeyboardVisible(true)
+                    }).width(300f).height(48f).left().padTop(10f).row()
+                } else {
+                    nameCard.add(workshopNameField).width(300f).height(52f).left().padTop(10f).row()
+                    nameCard.add(
+                        Label("Maksimal 24 karakter.", compactWhiteStyle).apply { setWrap(true) }
+                    ).width(300f).left().padTop(4f).row()
+                    nameCard.add(workshopNameErrorLabel).width(300f).left().padTop(2f).row()
+                    val nameBtnRow = Table()
+                    nameBtnRow.add(actionButton("SIMPAN", styleGreen) {
+                        confirmWorkshopRename()
+                    }).size(144f, 48f).padRight(12f)
+                    nameBtnRow.add(actionButton("BATAL", styleDark) {
+                        editingWorkshopName = false
+                        workshopNameErrorLabel.setText("")
+                        hudStage.keyboardFocus = null
+                        Gdx.input.setOnscreenKeyboardVisible(false)
+                        phoneStatusLabel.setText("Oke, namanya tetap ${serviceSystem.workshopName} saja.")
+                        rebuildPhoneContent()
+                    }).size(144f, 48f)
+                    nameCard.add(nameBtnRow).left().padTop(10f).row()
+                }
+                phoneContentTable.add(nameCard).width(324f).left().padTop(6f).padBottom(14f).row()
                 phoneContentTable.add(
                     Label("Sensitivitas kamera: ${"%.2f".format(lookSensitivity)}", labelStyle)
                 ).left().padTop(6f).row()
@@ -2466,19 +2820,38 @@ class GameScreen(
             ManagementTab.UPGRADES -> {
                 val prog = serviceSystem.progression
                 val speedPct = (prog.getTotalSpeedMultiplier() * 100f).roundToInt() / 100f
+                val servicesLeft = servicesToNextWorkshopLevel()
                 managementContentTable.add(
                     Label(
-                        "Level Bengkel: Lv.${prog.workshopLevel} | Level ${serviceSystem.playerName}: Lv.${prog.mechanicLevel} " +
+                        "Bengkel Lv.${prog.workshopLevel} • EXP ${prog.workshopExp}/${prog.expForNextWorkshopLevel}" +
+                            (if (servicesLeft > 0) " ($servicesLeft servis lagi ke Lv.${prog.workshopLevel + 1})" else "") +
+                            " | Level ${serviceSystem.playerName}: Lv.${prog.mechanicLevel} " +
                             "(${prog.mechanicXp}/${prog.xpForNextLevel} XP) | Kecepatan kerja: ${speedPct}x",
                         promptStyle
                     ).apply { setWrap(true) }
                 ).width(1040f).left().padBottom(10f).row()
+                val ownedFacilities = prog.getOwnedFacilities()
+                val facilityInfo = Table().apply {
+                    background = themeCardAlt
+                    pad(10f, 14f, 10f, 14f)
+                    add(
+                        Label(
+                            "Level bengkel sekarang naik dari EXP — tiap servis yang beres dapat 10 EXP, " +
+                                "jadi nggak bisa dibeli pakai uang. Fasilitas baru kebuka tiap level naik; " +
+                                "bangunnya lewat aplikasi Upgrade di HP ya. " +
+                                if (ownedFacilities.isEmpty())
+                                    "Sejauh ini belum ada fasilitas tambahan yang dibangun."
+                                else
+                                    "Yang sudah kamu punya: " +
+                                        ownedFacilities.joinToString(", ") { it.displayName } + ".",
+                            smallStyle
+                        ).apply { setWrap(true) }
+                    ).width(1000f).left()
+                }
+                managementContentTable.add(facilityInfo).width(1040f).left().padBottom(14f).row()
                 managementContentTable.add(
-                    actionButton(
-                        "Upgrade Bangunan Bengkel (${fmtRp(prog.workshopUpgradeCost)} | Min Rep ${prog.workshopLevel * 15})",
-                        styleOrange
-                    ) { manageAction { serviceSystem.upgradeWorkshopLevel() } }
-                ).size(680f, 54f).left().padBottom(10f).row()
+                    Label("Peralatan bengkel:", promptStyle)
+                ).left().padBottom(8f).row()
                 for (upgrade in WorkshopUpgradeType.entries) {
                     val owned = prog.hasUpgrade(upgrade)
                     val row = Table()
@@ -2538,6 +2911,32 @@ class GameScreen(
             prog.hasUpgrade(WorkshopUpgradeType.ALAT_CAT_POLES),
             prog.hasUpgrade(WorkshopUpgradeType.SCANNER_INJEKSI)
         )
+        // Fasilitas terbeli (kantin, ruang tunggu AC, dst.) tampil di dunia.
+        world3D.setFacilityVisuals(prog.getOwnedFacilities())
+        // Papan fasad + judul objective mengikuti nama bengkel pemain.
+        world3D.setWorkshopName(serviceSystem.workshopName)
+        objectiveTitleLabel.setTextIfChanged(serviceSystem.workshopName.uppercase())
+        // Naik level bengkel: banner meriah singkat, tidak memblokir kontrol.
+        // Refresh pertama setelah load hanya mencatat level (tanpa banner).
+        val prevLevel = lastKnownWorkshopLevel
+        if (prevLevel == null || prog.workshopLevel < prevLevel) {
+            lastKnownWorkshopLevel = prog.workshopLevel
+        } else if (prog.workshopLevel > prevLevel) {
+            lastKnownWorkshopLevel = prog.workshopLevel
+            val unlocked = WorkshopFacilityUpgrade.entries
+                .firstOrNull { it.minWorkshopLevel == prog.workshopLevel }
+            levelUpTitle.setText("NAIK LEVEL! Bengkel Lv.${prog.workshopLevel}")
+            levelUpSub.setText(
+                if (unlocked != null)
+                    "Kerja bagus! Fasilitas ${unlocked.displayName} sekarang sudah kebuka — " +
+                        "cek aplikasi Upgrade di HP kalau mau langsung dibangun."
+                else
+                    "Kerja bagus! Bengkelmu makin dipercaya pelanggan. " +
+                        "Jangan lupa cek aplikasi Upgrade di HP ya."
+            )
+            levelUpTimer = 3.5f
+            levelUpPanel.isVisible = true
+        }
         val eco = serviceSystem.economy
         val clock = serviceSystem.dayCycle.getFormattedClock()
         clockLabel.setTextIfChanged(clock)
@@ -2546,9 +2945,13 @@ class GameScreen(
             "Kas ${fmtRp(eco.cash)}\nRep ${prog.reputation} • Cadang ${serviceSystem.partsStock}"
         )
         levelLabel.setTextIfChanged(
-            "Bengkel Lv.${prog.workshopLevel} • Kary. ${serviceSystem.employees.getHiredEmployees().size}/${prog.workshopLevel}\n" +
+            "Bengkel Lv.${prog.workshopLevel} • EXP ${prog.workshopExp}/${prog.expForNextWorkshopLevel}\n" +
+                "Kary. ${serviceSystem.employees.getHiredEmployees().size}/${prog.workshopLevel} • " +
                 "${serviceSystem.playerName} Lv.${prog.mechanicLevel}"
         )
+        workshopExpFill.scaleX = if (prog.expForNextWorkshopLevel > 0)
+            (prog.workshopExp.toFloat() / prog.expForNextWorkshopLevel).coerceIn(0.02f, 1f)
+        else 1f
         val open = serviceSystem.isWorkshopOpen
         val queue = serviceSystem.queue
         val desiredStatusStyle = if (open) compactGreenStyle else compactRedStyle
@@ -2761,6 +3164,10 @@ class GameScreen(
 
             if (toastState.visible) {
                 toastPanel.isVisible = toastState.update(clampedDelta)
+            }
+            if (levelUpTimer > 0f) {
+                levelUpTimer -= clampedDelta
+                if (levelUpTimer <= 0f) levelUpPanel.isVisible = false
             }
             hudRefreshTimer += clampedDelta
             if (hudRefreshTimer >= 0.25f) {

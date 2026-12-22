@@ -9,6 +9,7 @@ import com.bengkel.life.inventory.InventorySystem
 import com.bengkel.life.inventory.ShopItem
 import com.bengkel.life.ui.fmtRp
 import com.bengkel.life.progress.ProgressionSystem
+import com.bengkel.life.progress.WorkshopFacilityUpgrade
 import com.bengkel.life.progress.WorkshopUpgradeType
 import com.bengkel.life.quest.QuestObjectiveType
 import com.bengkel.life.quest.QuestSystem
@@ -18,6 +19,7 @@ import com.bengkel.life.save.LoadedPlayerState
 import com.bengkel.life.save.SaveLoadSystem
 import com.bengkel.life.story.StorySystem
 import com.bengkel.life.ui.GameSettings
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /** Biaya promosi medsos (rupiah kecil). */
@@ -28,6 +30,8 @@ const val SUPPLIER_BIG_COST = 1_300
 /** Nominal tombol Bank di HP/panel kelola. */
 const val BANK_STEP = 500
 const val DEBT_STEP = 1_000
+/** Nama bengkel bawaan sebelum diganti pemain (v11). */
+const val DEFAULT_WORKSHOP_NAME = "Bengkel Life"
 
 class WorkshopServiceSystem(
     val dayCycle: DayCycleSystem = DayCycleSystem(),
@@ -90,7 +94,14 @@ class WorkshopServiceSystem(
         val maxId = (queue.map { it.id } + listOfNotNull(activeOrder?.id)).maxOrNull() ?: 0
         nextOrderId = maxOf(restoredNextOrderId, maxId + 1, 1)
     }
-    private val maxQueueSize: Int = 5
+    /**
+     * Kapasitas total order aktif (antrean + yang sedang diservis).
+     * Manfaat WORKSHOP_LUAS: 5 -> 7 kendaraan.
+     */
+    val maxQueueCapacity: Int
+        get() = if (progression.hasFacility(WorkshopFacilityUpgrade.WORKSHOP_LUAS)) 7 else 5
+
+    private val maxQueueSize: Int get() = maxQueueCapacity
 
     val queue = mutableListOf<CustomerOrder>()
     var activeOrder: CustomerOrder? = null
@@ -111,6 +122,10 @@ class WorkshopServiceSystem(
     var nameChosen: Boolean = false
         private set
 
+    /** Nama bengkel pemain (v11, bisa diganti lewat [renameWorkshop]). */
+    var workshopName: String = DEFAULT_WORKSHOP_NAME
+        private set
+
     /**
      * Tetapkan nama karakter: 1-16 karakter, huruf/angka/spasi saja.
      * Mengembalikan true bila diterima.
@@ -126,6 +141,50 @@ class WorkshopServiceSystem(
         lastStatusMessage = "Selamat datang, $clean! Paman Darma menunggumu di halaman bengkel."
         saveCurrentProgress()
         return true
+    }
+
+    /**
+     * Ganti nama bengkel: 1-24 karakter, huruf/angka/spasi/&'-. saja dan
+     * harus mengandung huruf/angka. Mengembalikan true bila diterima;
+     * alasan penolakan/sukses ada di [lastStatusMessage], progres disimpan.
+     */
+    fun renameWorkshop(newName: String): Boolean {
+        val clean = newName.trim().replace(Regex("\\s+"), " ")
+        if (clean.isEmpty()) {
+            lastStatusMessage = "Nama bengkel tidak boleh kosong."
+            return false
+        }
+        if (clean.length > 24) {
+            lastStatusMessage = "Nama bengkel maksimal 24 karakter (punyamu ${clean.length} karakter)."
+            return false
+        }
+        if (!clean.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' ||
+                it == ' ' || it == '&' || it == '\'' || it == '-' || it == '.' } ||
+            clean.none { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }) {
+            lastStatusMessage = "Nama bengkel hanya boleh huruf, angka, spasi, dan tanda &'-. ya."
+            return false
+        }
+        if (clean == workshopName) {
+            lastStatusMessage = "Nama bengkelmu sudah \"$clean\"."
+            return false
+        }
+        workshopName = clean
+        lastStatusMessage = "Nama bengkel diganti jadi \"$clean\". Papan nama barunya langsung dipasang!"
+        saveCurrentProgress()
+        return true
+    }
+
+    /** Sanitasi nama bengkel dari save; rusak/kosong -> nama default. */
+    private fun sanitizedWorkshopName(raw: String): String {
+        val clean = raw
+            .filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' ||
+                it == ' ' || it == '&' || it == '\'' || it == '-' || it == '.' }
+            .trim().replace(Regex("\\s+"), " ").take(24).trim()
+        return if (clean.any { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }) {
+            clean
+        } else {
+            DEFAULT_WORKSHOP_NAME
+        }
     }
 
     /** Tas pemain (5 slot awal, upgrade di toko). */
@@ -273,7 +332,21 @@ class WorkshopServiceSystem(
         Pair("Anton", VehicleType.MOTOR to "Sport 150cc"),
         Pair("Rina", VehicleType.MOBIL to "MPV Keluarga"),
         Pair("Hendra", VehicleType.MOTOR to "Bebek Komuter"),
-        Pair("Dewi", VehicleType.MOBIL to "Sedan Compact")
+        Pair("Dewi", VehicleType.MOBIL to "Sedan Compact"),
+        Pair("Agus", VehicleType.MOTOR to "Skutik 110cc"),
+        Pair("Maya", VehicleType.MOBIL to "SUV Kompak"),
+        Pair("Joko", VehicleType.MOTOR to "Trail 150cc"),
+        Pair("Fitri", VehicleType.MOTOR to "Matic 150cc"),
+        Pair("Bambang", VehicleType.MOBIL to "Pickup Bak Terbuka"),
+        Pair("Ratih", VehicleType.MOBIL to "Minivan Keluarga"),
+        Pair("Eko", VehicleType.MOTOR to "Bebek 125cc"),
+        Pair("Wulan", VehicleType.MOBIL to "Hatchback 1200cc"),
+        Pair("Slamet", VehicleType.MOTOR to "Skutik Retro"),
+        Pair("Putri", VehicleType.MOBIL to "MPV 7-Seater"),
+        Pair("Andi", VehicleType.MOTOR to "Sport 250cc"),
+        Pair("Nur", VehicleType.MOTOR to "Matic 110cc"),
+        Pair("Wahyu", VehicleType.MOBIL to "Sedan Keluarga"),
+        Pair("Tania", VehicleType.MOTOR to "Skutik 125cc")
     )
 
     private val paintChoices = listOf(
@@ -375,7 +448,15 @@ class WorkshopServiceSystem(
             if (order.status == ServiceTaskStatus.WAITING_IN_QUEUE) {
                 // Duduk di ruang tunggu terasa lebih sabar daripada
                 // berdiri mengantre di luar.
-                val drain = if (order.phase == CustomerPhase.WAITING_SEATED) 0.45f else 1.2f
+                // Manfaat KANTIN / RUANG_TUNGGU_AC: pelanggan yang duduk
+                // menunggu jauh lebih sabar (drain kesabaran lebih lambat).
+                val drain = if (order.phase == CustomerPhase.WAITING_SEATED) {
+                    when {
+                        progression.hasFacility(WorkshopFacilityUpgrade.RUANG_TUNGGU_AC) -> 0.18f
+                        progression.hasFacility(WorkshopFacilityUpgrade.KANTIN) -> 0.30f
+                        else -> 0.45f
+                    }
+                } else 1.2f
                 order.patience = (order.patience - clamped * drain).coerceAtLeast(0f)
                 if (order.patience <= 0f) {
                     progression.adjustReputation(-2)
@@ -525,20 +606,36 @@ class WorkshopServiceSystem(
         }
 
         val levelBonus = (progression.workshopLevel - 1) * 75
-        val payout = current.totalPrice + levelBonus
+        val basePayout = current.totalPrice + levelBonus
+        // Manfaat SHOWROOM_MODIF: pembayaran servis +10%.
+        val payout = if (progression.hasFacility(WorkshopFacilityUpgrade.SHOWROOM_MODIF)) {
+            (basePayout * 1.10f).roundToInt()
+        } else basePayout
         economy.recordServiceIncome(payout)
         completedJobsCount += 1
 
-        val repGain = if (current.patience >= 50f) 4 else 2
+        // Manfaat KANTIN: bonus +1 reputasi tiap pembayaran.
+        val repGain = (if (current.patience >= 50f) 4 else 2) +
+            if (progression.hasFacility(WorkshopFacilityUpgrade.KANTIN)) 1 else 0
         progression.adjustReputation(repGain)
         val leveledUp = progression.addXp(35)
+        // EXP bengkel (v11): +10 sekali per servis selesai, pemain maupun
+        // karyawan. Diberikan di sini saja dan activeOrder langsung
+        // dinullkan di bawah, jadi bayar ulang / load tidak bisa dobel.
+        val workshopLeveledUp = progression.addWorkshopExp(10)
 
         CustomerFlow.advanceTo(current, CustomerPhase.TO_VEHICLE)
         activeOrder = null
-        lastStatusMessage = if (leveledUp) {
-            "Pembayaran +${fmtRp(payout)}! Level Mekanik $playerName naik ke Lv.${progression.mechanicLevel}!"
-        } else {
-            "Pembayaran diterima: +${fmtRp(payout)} dari ${current.customerName} (+$repGain Rep)."
+        lastStatusMessage = buildString {
+            append("Pembayaran diterima: +${fmtRp(payout)} dari ${current.customerName} ")
+            append("(+$repGain Rep, +10 EXP Bengkel).")
+            if (leveledUp) {
+                append(" Level Mekanik $playerName naik ke Lv.${progression.mechanicLevel}!")
+            }
+            if (workshopLeveledUp) {
+                append(" Bengkel naik ke Level ${progression.workshopLevel}! ")
+                append("Upgrade baru terbuka di aplikasi HP.")
+            }
         }
 
         val readyBefore = readyQuestIds()
@@ -548,14 +645,25 @@ class WorkshopServiceSystem(
         return true
     }
 
+    /** Jumlah suku cadang yang didapat; manfaat GUDANG_BESAR: +60%, harga sama. */
+    private fun restockQuantity(qty: Int): Int =
+        if (progression.hasFacility(WorkshopFacilityUpgrade.GUDANG_BESAR)) {
+            maxOf(qty + 1, (qty * 1.6f).roundToInt())
+        } else qty
+
     fun restockParts(batchSize: Int = 5, costPerBatch: Int = 600): Boolean {
         val cost = priceWithMarket(costPerBatch)
         if (!economy.spendCash(cost, isPartsPurchase = true)) {
             lastStatusMessage = "Kas tidak cukup untuk restok suku cadang (butuh ${fmtRp(cost)})."
             return false
         }
-        partsStock += batchSize
-        lastStatusMessage = "Restok +$batchSize suku cadang (-${fmtRp(cost)})."
+        val received = restockQuantity(batchSize)
+        partsStock += received
+        lastStatusMessage = if (received > batchSize) {
+            "Restok +$received suku cadang dari gudang besar (-${fmtRp(cost)})."
+        } else {
+            "Restok +$received suku cadang (-${fmtRp(cost)})."
+        }
         saveCurrentProgress()
         return true
     }
@@ -587,19 +695,51 @@ class WorkshopServiceSystem(
         return true
     }
 
+    /**
+     * Level bengkel tidak lagi bisa dibeli pakai uang/reputasi (v11):
+     * level naik dari EXP servis (+10 EXP per servis selesai). Fungsi
+     * lama ini dipertahankan sebagai penolakan informatif untuk UI lama.
+     */
     fun upgradeWorkshopLevel(): Boolean {
-        val cost = progression.workshopUpgradeCost
-        val minRep = progression.workshopLevel * 15
-        if (progression.reputation < minRep) {
-            lastStatusMessage = "Reputasi minimal $minRep diperlukan untuk upgrade bengkel."
+        lastStatusMessage = "Level bengkel tidak bisa dibeli. Selesaikan servis untuk " +
+            "dapat +10 EXP Bengkel (sekarang Lv.${progression.workshopLevel}, " +
+            "EXP ${progression.workshopExp}/${progression.expForNextWorkshopLevel}); " +
+            "naik level membuka upgrade fasilitas di aplikasi HP."
+        return false
+    }
+
+    /**
+     * Beli upgrade fasilitas bengkel (v11). Syarat: belum dimiliki, level
+     * bengkel cukup, fasilitas sebelumnya dalam urutan enum sudah dimiliki
+     * (dibangun berurutan), dan kas cukup. Pesan kegagalan/sukses jelas
+     * di [lastStatusMessage]; progres langsung disimpan saat berhasil.
+     */
+    fun buyFacilityUpgrade(facility: WorkshopFacilityUpgrade): Boolean {
+        if (progression.hasFacility(facility)) {
+            lastStatusMessage = "${facility.displayName} sudah dimiliki bengkelmu."
             return false
         }
-        if (!economy.spendCash(cost)) {
-            lastStatusMessage = "Kas tidak cukup untuk upgrade bengkel (butuh ${fmtRp(cost)})."
+        if (progression.workshopLevel < facility.minWorkshopLevel) {
+            lastStatusMessage = "Butuh Bengkel Lv.${facility.minWorkshopLevel} untuk membangun " +
+                "${facility.displayName}. Level bengkel naik dari EXP servis " +
+                "(+10 EXP per servis selesai); sekarang Lv.${progression.workshopLevel}, " +
+                "EXP ${progression.workshopExp}/${progression.expForNextWorkshopLevel}."
             return false
         }
-        progression.upgradeWorkshopBuilding()
-        lastStatusMessage = "Bengkel naik ke Level ${progression.workshopLevel}! Kapasitas karyawan & tarif servis meningkat."
+        val previous = WorkshopFacilityUpgrade.entries.getOrNull(facility.ordinal - 1)
+        if (previous != null && !progression.hasFacility(previous)) {
+            lastStatusMessage = "Bangun dulu ${previous.displayName} sebelum " +
+                "${facility.displayName}, fasilitas dibangun berurutan."
+            return false
+        }
+        if (!economy.spendCash(facility.cost)) {
+            lastStatusMessage = "Kas tidak cukup untuk membangun ${facility.displayName} " +
+                "(butuh ${fmtRp(facility.cost)}, kas sekarang ${fmtRp(economy.cash)})."
+            return false
+        }
+        progression.unlockFacility(facility)
+        lastStatusMessage = "Berhasil membangun ${facility.displayName} " +
+            "(-${fmtRp(facility.cost)})! ${facility.benefitLabel}."
         saveCurrentProgress()
         return true
     }
@@ -778,7 +918,7 @@ class WorkshopServiceSystem(
         quests.resetQuests()
         story.reset()
         economy.restoreState(2_500, 500, 15_000, 0)
-        progression.restoreState(1, 0, 1, 12, emptySet())
+        progression.restoreState(1, 0, 1, 12, emptySet(), workshopExp = 0, facilities = emptySet())
         employees.restoreHiredState(emptyList())
         dayCycle.restoreState(1, 8f)
         partsStock = 10
@@ -796,6 +936,7 @@ class WorkshopServiceSystem(
         introDone = false
         playerName = "Raka"
         nameChosen = false
+        workshopName = DEFAULT_WORKSHOP_NAME
         uncleChatCount = 0
         totalDebtPaid = 0
         lastKnownPlayerPosition = LoadedPlayerState.SPAWN
@@ -938,7 +1079,7 @@ class WorkshopServiceSystem(
             "@hendra_rider" to "Bara Motor atau bengkel $playerName? Yang penting jujur dan cepat sih.",
             "@rina_kota" to "Toko Bangunan Maju Jaya sekarang bisa dimasuki, kasirnya ramah. Belanja jadi enak.",
             "@anton_gas" to "Baru ganti kampas rem, pengereman langsung pakem lagi. Mantap!",
-            "@warga_kota" to "Gapura Kota Bengkel makin bagus. Kota kecil kita makin hidup ya."
+            "@warga_kota" to "Gapura Kota Aether City makin bagus. Kota kita makin hidup ya."
         )
         val feed = (0 until 3).map { pool[(day + it * 2) % pool.size] }.toMutableList()
         if (isPromoActive) {
@@ -968,7 +1109,9 @@ class WorkshopServiceSystem(
 
     /** Telepon supplier: pesan suku cadang diantar ke bengkel. */
     fun orderPartsByPhone(bigOrder: Boolean): Boolean {
-        val qty = if (bigOrder) 12 else 5
+        val baseQty = if (bigOrder) 12 else 5
+        // Manfaat GUDANG_BESAR berlaku juga untuk pesanan telepon.
+        val qty = restockQuantity(baseQty)
         val baseCost = if (bigOrder) SUPPLIER_BIG_COST else SUPPLIER_SMALL_COST
         val cost = priceWithMarket(baseCost)
         if (!economy.spendCash(cost, isPartsPurchase = true)) {
@@ -1008,7 +1151,8 @@ class WorkshopServiceSystem(
         open: Boolean, inventoryData: String?, lastPromo: Int, promoUntil: Int,
         introDoneSaved: Boolean = true, introIndexSaved: Int = 0,
         playerNameSaved: String = "Raka", nameChosenSaved: Boolean = true,
-        uncleChatCountSaved: Int = 0, totalDebtPaidSaved: Int? = null
+        uncleChatCountSaved: Int = 0, totalDebtPaidSaved: Int? = null,
+        workshopNameSaved: String = DEFAULT_WORKSHOP_NAME
     ) {
         isWorkshopOpen = open
         inventory.restore(inventoryData)
@@ -1021,6 +1165,7 @@ class WorkshopServiceSystem(
             .trim().replace(Regex("\\s+"), " ").take(16).trim()
             .ifBlank { "Raka" }
         nameChosen = nameChosenSaved
+        workshopName = sanitizedWorkshopName(workshopNameSaved)
         uncleChatCount = uncleChatCountSaved.coerceAtLeast(0)
         // Save lama tanpa total_debt_paid: estimasi dari utang awal
         // Rp15.000 dikurangi sisa utang (bunga bisa membuat estimasi

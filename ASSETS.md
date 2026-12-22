@@ -67,7 +67,7 @@ supaya teksturnya berulang mengikuti ukuran.
   dengan panel menu di kiri: Lanjutkan (jika ada save), Game Baru,
   Pengaturan sensitivitas.
 - Ujung map dikelilingi tembok bata + pilar + semak (`MapBounds`:
-  x -34..34, z -28..36), gapura "Kota Bengkel" di kedua ujung jalan
+  x -34..34, z -28..36), gapura "Kota Aether City" di kedua ujung jalan
   raya, dan gedung latar di luar tembok. Pemain tidak bisa keluar
   (collider tembok + clamp posisi di `FirstPersonController`), tetapi
   mobil/motor lalu lintas tetap lewat di bawah gapura.

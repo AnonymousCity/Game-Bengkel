@@ -99,8 +99,13 @@ object BangunanAsset {
         b.box(g, 25.2f, 0.14f, 11.4f, 0f, 5.55f, -5.1f, Palette.WHITE, tex = "roof_metal.png", rx = -7f)
         b.box(g, 25.2f, 0.14f, 11.4f, 0f, 5.55f, 5.1f, Palette.WHITE, tex = "roof_metal.png", rx = 7f)
         b.box(g, 25.2f, 0.22f, 0.35f, 0f, 6.28f, 0f, Palette.STEEL_DARK)
-        // papan nama besar + banner promo + poster
-        signBoard(b, g, "sign_bengkel.png", 9.5f, 1.9f, 0f, 5.55f, 10.55f)
+        // Papan nama besar: HANYA backing statis di sini. Wajah papannya
+        // grup dinamis WorkshopWorld3D (nama bengkel pemain, v11:
+        // setWorkshopName) di posisi/ukuran sama 9,5x1,9 m, z 10,64,
+        // supaya teksturnya bisa diganti tanpa merge ulang.
+        b.box(g, 9.66f, 2.06f, 0.14f, 0f, 5.55f, 10.55f, Palette.STEEL_DARK)
+        detail(b.box(g, 9.66f, 0.12f, 0.16f, 0f, 6.62f, 10.55f, Palette.ORANGE, gloss = true))
+        // banner promo + poster
         for (sx in listOf(-3.6f, 3.6f)) {
             b.box(g, 0.14f, 1.1f, 0.14f, sx, 4.85f, 10.4f, Palette.STEEL_DARK)
         }
@@ -736,6 +741,162 @@ object BangunanAsset {
                     if (lit) col(0xFFE2A0) else Palette.GLASS, emissive = lit, gloss = true)
             }
         }
+        return g
+    }
+
+    // ===== Update v11: humanisasi kota (statis, ikut merge) =====
+    // Properti kecil asimetris khas lingkungan Indonesia supaya kota
+    // tidak terasa generik. Semua hadap +Z, alas y=0, part kecil detail.
+
+    /** Rangka spanduk usaha: dua tiang bambu/kayu + palang; kain bertulis
+     *  ditambah dunia sebagai panel tekstur prosedural di antaranya. */
+    fun rangkaSpanduk(b: AssetBuilder, width: Float = 3.4f, height: Float = 2.5f): AssetGroup {
+        val g = AssetGroup()
+        for (sx in listOf(-width / 2f, width / 2f)) {
+            b.cylinder(g, 0.045f, height, sx, height / 2f, 0f, Palette.WOOD_DARK, divisions = 8)
+            detail(b.cylinder(g, 0.16f, 0.22f, sx, 0.11f, 0f, Palette.CONCRETE, divisions = 10))
+        }
+        detail(b.cylinder(g, 0.03f, width + 0.2f, 0f, height - 0.06f, 0f, Palette.WOOD_DARK, rz = 90f, divisions = 8))
+        detail(b.cylinder(g, 0.025f, width, 0f, height - 1.02f, 0f, Palette.WOOD_DARK, rz = 90f, divisions = 8))
+        return g
+    }
+
+    /** Gerobak warung kopi pinggir jalan: etalase, termos, payung, bangku. */
+    fun gerobakKopi(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        val kayu = col(0x7A5230)
+        // badan gerobak + roda sepeda + kaki penyangga
+        b.box(g, 1.7f, 0.85f, 0.75f, 0f, 0.78f, 0f, kayu, tex = "wood_planks.png")
+        b.box(g, 1.82f, 0.06f, 0.86f, 0f, 1.24f, 0f, Palette.WOOD_DARK)
+        for (sx in listOf(-0.72f, 0.72f)) {
+            b.cylinder(g, 0.34f, 0.05f, sx, 0.34f, -0.30f, Palette.TIRE, rz = 90f, divisions = 18)
+            detail(b.cylinder(g, 0.05f, 0.07f, sx, 0.34f, -0.30f, Palette.CHROME, rz = 90f, divisions = 10))
+            detail(b.box(g, 0.06f, 0.42f, 0.06f, sx, 0.21f, 0.32f, Palette.STEEL_DARK))
+        }
+        detail(b.tube(g, Vector3(-0.85f, 0.95f, -0.2f), Vector3(-1.35f, 0.85f, -0.2f), 0.03f, Palette.STEEL_DARK))
+        detail(b.tube(g, Vector3(-0.85f, 0.95f, 0.2f), Vector3(-1.35f, 0.85f, 0.2f), 0.03f, Palette.STEEL_DARK))
+        // etalase kaca kecil + toples kopi/gula + termos + gelas
+        detail(b.box(g, 0.85f, 0.42f, 0.55f, -0.38f, 1.48f, 0f, Palette.GLASS_LIGHT, alpha = 0.25f, gloss = true))
+        detail(b.box(g, 0.90f, 0.05f, 0.60f, -0.38f, 1.72f, 0f, kayu))
+        for (i in 0 until 3) {
+            detail(b.cylinder(g, 0.09f, 0.24f, -0.66f + i * 0.28f, 1.40f, 0.05f,
+                listOf(col(0x3A2A1E), Palette.WHITE, col(0xD9A441))[i], divisions = 12, gloss = true), 2)
+        }
+        detail(b.cylinder(g, 0.13f, 0.40f, 0.48f, 1.47f, -0.12f, col(0xC0392B), divisions = 14, gloss = true))
+        detail(b.cylinder(g, 0.09f, 0.08f, 0.48f, 1.71f, -0.12f, Palette.WHITE, divisions = 12))
+        for (i in 0 until 3) {
+            detail(b.cylinder(g, 0.04f, 0.10f, 0.30f + i * 0.14f, 1.32f, 0.28f,
+                Palette.GLASS_LIGHT, divisions = 8, alpha = 0.55f), 2)
+        }
+        // payung tenda miring sedikit (tidak simetris, manusiawi)
+        detail(b.cylinder(g, 0.035f, 2.3f, 0.55f, 1.15f, -0.55f, Palette.WOOD_DARK, rz = 4f, divisions = 8))
+        b.cone(g, 1.35f, 0.42f, 0.46f, 2.42f, -0.55f, col(0x2E7D4F), rz = 4f, divisions = 14)
+        detail(b.cone(g, 1.36f, 0.20f, 0.46f, 2.30f, -0.55f, col(0xE8E0C8), rz = 4f, divisions = 14))
+        // bangku plastik + ember cuci gelas di depan
+        for ((bx, bc) in listOf(-0.55f to col(0x1F5FA8), 0.35f to col(0xC0392B))) {
+            detail(b.box(g, 0.36f, 0.05f, 0.34f, bx, 0.42f, 0.85f, bc, ry = bx * 14f, gloss = true))
+            for (lx in listOf(-0.14f, 0.14f)) for (lz in listOf(-0.13f, 0.13f)) {
+                detail(b.box(g, 0.045f, 0.42f, 0.045f, bx + lx, 0.21f, 0.85f + lz, bc), 2)
+            }
+        }
+        detail(b.cylinder(g, 0.17f, 0.28f, 1.05f, 0.14f, 0.45f, col(0x39434E), divisions = 12))
+        return g
+    }
+
+    /** Jemuran pakaian: dua tiang, tali melendut, baju warna-warni. */
+    fun jemuran(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        for (sx in listOf(-1.6f, 1.6f)) {
+            b.cylinder(g, 0.04f, 2.0f, sx, 1.0f, 0f, Palette.WOOD_DARK, divisions = 8)
+            detail(b.box(g, 0.5f, 0.05f, 0.05f, sx, 1.92f, 0f, Palette.WOOD_DARK))
+        }
+        // dua tali melendut (segmen tube menurun ke tengah)
+        for (ty in listOf(1.92f, 1.62f)) {
+            detail(b.tube(g, Vector3(-1.6f, ty, 0f), Vector3(0f, ty - 0.14f, 0.03f), 0.012f, Palette.WHITE))
+            detail(b.tube(g, Vector3(0f, ty - 0.14f, 0.03f), Vector3(1.6f, ty, 0f), 0.012f, Palette.WHITE))
+        }
+        val baju = listOf(col(0xC0392B), col(0xE8E0C8), col(0x2E7FB8), col(0xF2C230),
+            col(0x7D8B6A), col(0xE86A9A), col(0x5C6650))
+        for (i in 0 until 5) {
+            val bx = -1.25f + i * 0.62f
+            val sag = 0.14f * (1f - kotlin.math.abs(bx) / 1.6f)
+            detail(b.box(g, 0.46f, 0.62f, 0.03f, bx, 1.92f - sag - 0.32f, 0.02f,
+                baju[i % baju.size], rz = (i % 3 - 1) * 3f, tex = "fabric_weave.png"))
+            detail(b.box(g, 0.50f, 0.10f, 0.032f, bx, 1.92f - sag - 0.10f, 0.02f,
+                baju[i % baju.size], tex = "fabric_weave.png"), 2)
+        }
+        for (i in 0 until 3) {
+            val bx = -0.85f + i * 0.80f
+            val sag = 0.14f * (1f - kotlin.math.abs(bx) / 1.6f)
+            detail(b.box(g, 0.58f, 0.44f, 0.03f, bx, 1.62f - sag - 0.23f, -0.02f,
+                baju[(i + 3) % baju.size], rz = (1 - i) * 2.5f, tex = "fabric_weave.png"))
+        }
+        // ember cucian di bawah
+        detail(b.cylinder(g, 0.24f, 0.30f, 0.9f, 0.15f, 0.35f, col(0x2E7FB8), divisions = 14))
+        detail(b.sphere(g, 0.19f, 0.9f, 0.32f, 0.35f, Palette.WHITE, sy = 0.45f, segW = 10, segH = 8), 2)
+        return g
+    }
+
+    /** Antena TV atap: tiang + elemen horizontal bertingkat. */
+    fun antenaTv(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        b.cylinder(g, 0.03f, 2.4f, 0f, 1.2f, 0f, Palette.STEEL_DARK, divisions = 8)
+        detail(b.cylinder(g, 0.016f, 1.1f, 0f, 2.15f, 0f, Palette.STEEL, rx = 90f, divisions = 6))
+        for (i in 0 until 5) {
+            val w = 0.85f - i * 0.13f
+            detail(b.cylinder(g, 0.011f, w, 0f, 2.15f, -0.48f + i * 0.24f, Palette.CHROME,
+                rz = 90f, divisions = 6), 2)
+        }
+        detail(b.tube(g, Vector3(0f, 2.0f, 0.1f), Vector3(0.25f, 0.2f, 0.45f), 0.012f, Palette.BLACK))
+        return g
+    }
+
+    /** Parabola kecil di atap/dinding, miring menghadap langit. */
+    fun parabola(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        b.cylinder(g, 0.04f, 0.85f, 0f, 0.42f, 0f, Palette.STEEL_DARK, divisions = 8)
+        detail(b.box(g, 0.30f, 0.08f, 0.30f, 0f, 0.04f, 0f, Palette.CONCRETE))
+        // piringan: bola gepeng miring + lengan LNB
+        b.sphere(g, 0.55f, 0f, 1.05f, 0.10f, col(0xD8DDE2), rx = -38f, sy = 1f, sz = 0.28f,
+            gloss = true, segW = 16, segH = 12)
+        detail(b.tube(g, Vector3(0f, 0.95f, 0.12f), Vector3(0f, 1.22f, 0.48f), 0.018f, Palette.STEEL_DARK))
+        detail(b.box(g, 0.09f, 0.09f, 0.16f, 0f, 1.24f, 0.52f, Palette.WHITE), 2)
+        return g
+    }
+
+    /** Tandon air toren di menara besi sudut rumah. */
+    fun tandonAir(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        for (sx in listOf(-0.45f, 0.45f)) for (sz in listOf(-0.45f, 0.45f)) {
+            b.box(g, 0.07f, 2.5f, 0.07f, sx, 1.25f, sz, Palette.STEEL_DARK)
+        }
+        for (y in listOf(0.7f, 1.6f)) {
+            detail(b.box(g, 0.97f, 0.05f, 0.05f, 0f, y, 0.45f, Palette.STEEL_DARK))
+            detail(b.box(g, 0.97f, 0.05f, 0.05f, 0f, y, -0.45f, Palette.STEEL_DARK))
+            detail(b.box(g, 0.05f, 0.05f, 0.97f, 0.45f, y, 0f, Palette.STEEL_DARK))
+            detail(b.box(g, 0.05f, 0.05f, 0.97f, -0.45f, y, 0f, Palette.STEEL_DARK))
+        }
+        b.box(g, 1.1f, 0.08f, 1.1f, 0f, 2.54f, 0f, Palette.STEEL_DARK)
+        b.cylinder(g, 0.52f, 0.95f, 0f, 3.06f, 0f, col(0x2E7FB8), divisions = 18, gloss = true)
+        detail(b.cylinder(g, 0.54f, 0.09f, 0f, 2.85f, 0f, col(0x256A96), divisions = 18))
+        detail(b.cylinder(g, 0.30f, 0.10f, 0f, 3.58f, 0f, col(0x256A96), divisions = 14))
+        detail(b.cylinder(g, 0.028f, 2.6f, 0.58f, 1.5f, 0f, Palette.WHITE, divisions = 8))
+        return g
+    }
+
+    /** AC outdoor dinding rumah/ruko (kipas + kisi), hadap +Z. */
+    fun acOutdoor(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        b.box(g, 0.85f, 0.62f, 0.32f, 0f, 0f, 0f, col(0xE4E6E2), gloss = true)
+        detail(b.cylinder(g, 0.23f, 0.04f, -0.14f, 0f, 0.17f, Palette.STEEL_DARK, rx = 90f, divisions = 18))
+        for (i in 0 until 3) {
+            detail(b.box(g, 0.40f, 0.035f, 0.02f, -0.14f, 0f, 0.19f, Palette.STEEL, rz = i * 60f), 2)
+        }
+        for (i in 0 until 4) {
+            detail(b.box(g, 0.24f, 0.03f, 0.02f, 0.26f, -0.18f + i * 0.12f, 0.17f, Palette.STEEL), 2)
+        }
+        detail(b.box(g, 0.70f, 0.06f, 0.40f, 0f, -0.36f, 0.02f, Palette.STEEL_DARK))
+        detail(b.cylinder(g, 0.022f, 0.9f, 0.46f, -0.55f, -0.08f, Palette.WHITE, divisions = 6), 2)
         return g
     }
 }

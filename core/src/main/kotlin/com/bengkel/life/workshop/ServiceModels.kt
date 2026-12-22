@@ -57,15 +57,73 @@ enum class CustomerPhase(val label: String) {
     DONE("selesai")
 }
 
+/**
+ * Varian keluhan pelanggan per jenis servis (v11), bahasa sehari-hari
+ * seperti orang ngobrol di bengkel. Varian pertama adalah kalimat lama.
+ */
+private val serviceComplaintVariants: Map<ServiceType, List<String>> = mapOf(
+    ServiceType.GANTI_OLI to listOf(
+        "Olinya sudah hitam dan mesin terasa berat, tolong ganti oli ya.",
+        "Sudah lewat jadwal ganti oli nih, tarikannya mulai berat. Sekalian cek ya, Mas.",
+        "Olinya sudah encer banget, suara mesin jadi kasar. Tolong diganti ya.",
+        "Terakhir ganti oli sudah lama, saya sampai lupa. Ganti sekarang saja deh."
+    ),
+    ServiceType.GANTI_BAN to listOf(
+        "Bannya sudah botak dan sering kempes, tolong ganti ban ya.",
+        "Ban belakang sudah halus, kalau hujan suka selip. Ganti saja ya biar aman.",
+        "Kemarin kena paku di jalan, bannya sudah tidak bisa ditambal lagi katanya.",
+        "Bannya benjol sebelah, jalannya jadi goyang. Tolong diganti ya."
+    ),
+    ServiceType.PERBAIKI_MESIN to listOf(
+        "Mesinnya bunyi kasar dan tenaganya hilang, tolong diperiksa ya.",
+        "Kalau digas suka brebet, apalagi pas nanjak. Kira-kira apanya ya?",
+        "Mesinnya cepat panas, baru jalan sebentar sudah terasa tidak enak.",
+        "Pagi-pagi susah hidup, harus distarter berkali-kali. Tolong dicek mesinnya."
+    ),
+    ServiceType.PERBAIKI_REM to listOf(
+        "Remnya blong dan bunyi berdecit, tolong perbaiki remnya ya.",
+        "Remnya dalam banget, harus ditekan jauh baru pakem. Ngeri kalau di turunan.",
+        "Ada bunyi gesekan tiap ngerem, kampasnya mungkin sudah habis ya?",
+        "Rem belakang kurang pakem, kemarin hampir nyeruduk di lampu merah."
+    ),
+    ServiceType.GANTI_AKI to listOf(
+        "Starter-nya lemah, akinya sudah soak. Tolong ganti aki ya.",
+        "Klaksonnya sudah pelan, lampu juga redup. Akinya minta ganti kayaknya.",
+        "Kemarin mogok di parkiran, harus didorong dulu baru hidup. Ganti aki ya.",
+        "Akinya sudah dua tahun lebih, starter-nya berat banget sekarang."
+    ),
+    ServiceType.CUCI_KENDARAAN to listOf(
+        "Kendaraannya kotor sekali habis perjalanan jauh, tolong dicuci ya.",
+        "Habis kehujanan di jalan, bodinya penuh lumpur. Cuci bersih ya.",
+        "Besok mau dipakai kondangan, tolong dicuci sampai kinclong ya.",
+        "Debunya sudah tebal banget, sekalian semir bannya kalau bisa."
+    ),
+    ServiceType.CAT_ULANG to listOf(
+        "Catnya kusam dan banyak goresan, saya mau cat ulang ya.",
+        "Catnya sudah pudar kena panas terus, pengin kelihatan segar lagi.",
+        "Ada baret di beberapa tempat habis kesenggol di parkiran. Cat ulang saja ya.",
+        "Warnanya sudah belang-belang, tolong dicat ulang biar rapi lagi."
+    )
+)
+
 /** Keluhan pelanggan per jenis servis, diucapkan di kasir (bubble). */
-fun serviceComplaint(service: ServiceType): String = when (service) {
-    ServiceType.GANTI_OLI -> "Olinya sudah hitam dan mesin terasa berat, tolong ganti oli ya."
-    ServiceType.GANTI_BAN -> "Bannya sudah botak dan sering kempes, tolong ganti ban ya."
-    ServiceType.PERBAIKI_MESIN -> "Mesinnya bunyi kasar dan tenaganya hilang, tolong diperiksa ya."
-    ServiceType.PERBAIKI_REM -> "Remnya blong dan bunyi berdecit, tolong perbaiki remnya ya."
-    ServiceType.GANTI_AKI -> "Starter-nya lemah, akinya sudah soak. Tolong ganti aki ya."
-    ServiceType.CUCI_KENDARAAN -> "Kendaraannya kotor sekali habis perjalanan jauh, tolong dicuci ya."
-    ServiceType.CAT_ULANG -> "Catnya kusam dan banyak goresan, saya mau cat ulang ya."
+fun serviceComplaint(service: ServiceType): String =
+    serviceComplaintVariants.getValue(service).first()
+
+/**
+ * Keluhan dengan varian yang dipilih deterministik dari id order + nama
+ * pelanggan: pelanggan yang sama selalu mengucapkan kalimat yang sama
+ * (tidak berubah-ubah tiap bubble digambar ulang / setelah load), tapi
+ * pelanggan berbeda terdengar bervariasi.
+ */
+fun serviceComplaint(service: ServiceType, orderId: Int, customerName: String = ""): String {
+    val variants = serviceComplaintVariants.getValue(service)
+    // Pencampuran bit sederhana supaya varian tersebar merata (hashCode
+    // mentah mod jumlah varian polanya terlalu teratur).
+    val seed = (orderId.toLong() * 2_654_435_761L) xor
+        (customerName.hashCode().toLong() * 97L) xor
+        (service.ordinal.toLong() * 40_503L)
+    return variants[Math.floorMod(seed ushr 16, variants.size.toLong()).toInt()]
 }
 
 data class CustomerOrder(
@@ -106,4 +164,8 @@ data class CustomerOrder(
     /** Sisa waktu servis (detik) untuk progress bar v10. */
     val remainingServiceSec: Float
         get() = (effectiveDurationSec - progressSeconds).coerceAtLeast(0f)
+
+    /** Keluhan pelanggan ini (varian deterministik dari id + nama). */
+    val complaint: String
+        get() = serviceComplaint(requestedService, id, customerName)
 }

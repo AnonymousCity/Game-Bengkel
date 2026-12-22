@@ -292,11 +292,25 @@ object WargaAsset {
             WargaStyle.BAPAK_PECI, WargaStyle.PEMUDA_TOPI -> true
             else -> false
         }
+        // Pose idle bervariasi v11 (dari varian look, deterministik):
+        // 1 = tangan kanan menekuk pegang HP, 2 = tangan kiri di pinggang
+        // (akimbo), 3 = kedua lengan menekuk pegang gelas kopi, 0 = santai.
+        // Ayunan jalan & pose duduk tetap bekerja di atasnya (swingAmp /
+        // poseKind sama), jadi animasi existing tidak rusak.
+        val poseVariant = if (elder || look.style == WargaStyle.KASIR) 0 else variant
         for (side in listOf(-1f, 1f)) {
             val phase = if (side < 0) PI.toFloat() else 0f
             val sxPos = side * shoulderX
             val upperR = (if (female) 0.050f else 0.058f) * w
             val foreR = (if (female) 0.040f else 0.046f) * w
+            val upperTilt = if (poseVariant == 2 && side < 0) -26f else side * 8.0f
+            val foreBend = when {
+                poseVariant == 1 && side > 0 -> -54f
+                poseVariant == 3 -> -36f
+                poseVariant == 2 && side < 0 -> -20f
+                else -> -7f
+            }
+            val foreTilt = if (poseVariant == 2 && side < 0) 18f else side * 8.5f
             // lengan atas: mulai tertanam di bahu, meruncing ke siku
             val upper = b.lathe(g, listOf(
                 lp(-Y(0.275f), upperR * 0.78f, upperR * 0.82f),
@@ -307,12 +321,13 @@ object WargaAsset {
                 lp(Y(0.018f), upperR * 0.94f, upperR * 0.96f),
                 lp(Y(0.032f), upperR * 0.66f, upperR * 0.70f)
             ), sxPos, shoulderY, stoop, torsoColor, segments = 22, tex = torsoTex)
-            upper.euler.z = side * 8.0f
+            upper.euler.z = upperTilt
             upper.swingAmp = 20f; upper.swingPhase = phase; upper.poseKind = 3
             // siku membulat tepat di sumbu lengan (offset dalam frame rotasi)
             val elbow = b.sphere(g, upperR * 0.80f, sxPos, shoulderY, stoop,
                 if (longSleeve) torsoColor else skin, segW = 16, segH = 12)
             elbow.pivotOffset.set(0f, -Y(0.27f), 0f)
+            elbow.euler.z = upperTilt
             elbow.swingAmp = 20f; elbow.swingPhase = phase; elbow.poseKind = 3
             // lengan bawah meruncing ke pergelangan, sedikit menekuk ke depan
             val foreColor = if (longSleeve) torsoColor else skin
@@ -325,7 +340,7 @@ object WargaAsset {
                 lp(-Y(0.24f), foreR * 0.88f, foreR * 0.92f)
             ), sxPos, shoulderY, stoop, foreColor, segments = 22,
                 tex = if (longSleeve) torsoTex else null)
-            fore.euler.x = -7f; fore.euler.z = side * 8.5f
+            fore.euler.x = foreBend; fore.euler.z = foreTilt
             fore.swingAmp = 20f; fore.swingPhase = phase; fore.poseKind = 3
             if (!longSleeve) {
                 // manset lengan pendek mengikuti taper lengan atas
@@ -334,7 +349,7 @@ object WargaAsset {
                     lp(-Y(0.212f), upperR * 0.92f, upperR * 0.96f),
                     lp(-Y(0.176f), upperR * 0.99f, upperR * 1.02f)
                 ), sxPos, shoulderY, stoop, torsoColor, segments = 22, tex = torsoTex)
-                cuff.euler.z = side * 8.0f
+                cuff.euler.z = upperTilt
                 cuff.swingAmp = 20f; cuff.swingPhase = phase; cuff.poseKind = 3
             } else {
                 // manset pergelangan lengan panjang
@@ -342,7 +357,7 @@ object WargaAsset {
                     lp(-Y(0.51f), foreR * 0.72f, foreR * 0.76f),
                     lp(-Y(0.482f), foreR * 0.78f, foreR * 0.82f)
                 ), sxPos, shoulderY, stoop, torsoColor, segments = 20, tex = torsoTex)
-                cuff.euler.x = -7f; cuff.euler.z = side * 8.5f
+                cuff.euler.x = foreBend; cuff.euler.z = foreTilt
                 cuff.swingAmp = 20f; cuff.swingPhase = phase; cuff.poseKind = 3
             }
             if (side < 0 && look.style == WargaStyle.PRIA && variant % 2 == 1) {
@@ -351,7 +366,7 @@ object WargaAsset {
                     lp(-Y(0.497f), foreR * 0.76f, foreR * 0.80f),
                     lp(-Y(0.474f), foreR * 0.80f, foreR * 0.84f)
                 ), sxPos, shoulderY, stoop, col(0x2A2A2C), segments = 20)
-                watch.euler.x = -7f; watch.euler.z = side * 8.5f
+                watch.euler.x = foreBend; watch.euler.z = foreTilt
                 watch.swingAmp = 20f; watch.swingPhase = phase; watch.poseKind = 3
             }
             // telapak menyatu pergelangan sampai ujung jari membulat
@@ -363,7 +378,7 @@ object WargaAsset {
                 lp(-Y(0.52f), 0.029f * w, 0.016f * w),
                 lp(-Y(0.492f), 0.024f * w, 0.014f * w)
             ), sxPos, shoulderY, stoop, skin, segments = 20)
-            hand.euler.x = -7f; hand.euler.z = side * 8.5f
+            hand.euler.x = foreBend; hand.euler.z = foreTilt
             hand.swingAmp = 20f; hand.swingPhase = phase; hand.poseKind = 3
             // jari pendek: pangkal tertanam jauh di dalam telapak,
             // hanya ujungnya yang membentuk lekuk jari — tidak melayang
@@ -376,7 +391,7 @@ object WargaAsset {
                     lp(-Y(0.632f), 0.0086f * w, 0.0082f * w, 0f, fx),
                     lp(-Y(0.592f), 0.0082f * w, 0.0078f * w, 0f, fx)
                 ), sxPos, shoulderY, stoop, skin, segments = 12)
-                finger.euler.x = -7f; finger.euler.z = side * 8.5f
+                finger.euler.x = foreBend; finger.euler.z = foreTilt
                 finger.swingAmp = 20f; finger.swingPhase = phase; finger.poseKind = 3
             }
             // jempol menempel sisi dalam telapak, pangkal tertanam
@@ -386,8 +401,38 @@ object WargaAsset {
                 lp(-Y(0.562f), 0.0096f * w, 0.0092f * w, 0.001f, -side * 0.027f),
                 lp(-Y(0.528f), 0.0088f * w, 0.0084f * w, 0f, -side * 0.020f)
             ), sxPos, shoulderY, stoop, skin, segments = 12)
-            thumb.euler.x = -7f; thumb.euler.z = side * 8.5f
+            thumb.euler.x = foreBend; thumb.euler.z = foreTilt
             thumb.swingAmp = 20f; thumb.swingPhase = phase; thumb.poseKind = 3
+            // Benda di tangan mengikuti pivot bahu + euler lengan bawah yang
+            // sama, jadi tidak pernah terpisah dari telapak saat jalan/duduk.
+            if (poseVariant == 1 && side > 0) {
+                val phone = b.box(g, 0.078f, 0.155f, 0.018f, sxPos, shoulderY, stoop,
+                    col(0x1B1E24), gloss = true)
+                phone.pivotOffset.set(0f, -Y(0.635f), 0.028f)
+                phone.euler.x = foreBend; phone.euler.z = foreTilt
+                phone.swingAmp = 20f; phone.swingPhase = phase; phone.poseKind = 3
+                phone.detailLevel = 1
+                val screen = b.box(g, 0.066f, 0.138f, 0.006f, sxPos, shoulderY, stoop,
+                    col(0x9FD8E8), emissive = true)
+                screen.pivotOffset.set(0f, -Y(0.635f), 0.040f)
+                screen.euler.x = foreBend; screen.euler.z = foreTilt
+                screen.swingAmp = 20f; screen.swingPhase = phase; screen.poseKind = 3
+                screen.detailLevel = 1
+            }
+            if (poseVariant == 3 && side > 0) {
+                val cup = b.cylinder(g, 0.037f, 0.095f, sxPos, shoulderY, stoop,
+                    col(0xE8E0C8), divisions = 12)
+                cup.pivotOffset.set(0f, -Y(0.640f), 0.030f)
+                cup.euler.x = foreBend; cup.euler.z = foreTilt
+                cup.swingAmp = 20f; cup.swingPhase = phase; cup.poseKind = 3
+                cup.detailLevel = 1
+                val lid = b.cylinder(g, 0.039f, 0.018f, sxPos, shoulderY, stoop,
+                    Palette.ORANGE, divisions = 12)
+                lid.pivotOffset.set(0f, -Y(0.592f), 0.030f)
+                lid.euler.x = foreBend; lid.euler.z = foreTilt
+                lid.swingAmp = 20f; lid.swingPhase = phase; lid.poseKind = 3
+                lid.detailLevel = 1
+            }
         }
 
         // ---------- Leher, kepala berahang, wajah halus ----------

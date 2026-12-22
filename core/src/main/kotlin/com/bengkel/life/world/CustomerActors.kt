@@ -46,14 +46,24 @@ object CustomerLayout {
     }
     const val CHAIR_YAW = 180f
 
-    /** Slot kendaraan: 0 = bay lift, 1-2 = antrean dalam, 3-4 = parkir jalan. */
+    /**
+     * Slot kendaraan: 0 = bay lift, 1-2 = antrean dalam barat,
+     * 3-4 = parkir halaman timur/barat, 5 = antrean dalam timur
+     * (x 7,8; bebas kasir/kantin di z>=2,7 dan balancer di baratnya),
+     * 6 = bay servis kedua WORKSHOP_LUAS (x -6,75; di belakang slot 2,
+     * bebas rak barat & stand mesin). Slot 5-6 hanya terpakai saat
+     * antrean naik ke 7 (WORKSHOP_LUAS); untuk 5 slot pertama perilakunya
+     * persis v10.
+     */
     data class Slot(val x: Float, val z: Float, val yaw: Float)
     val SLOTS = listOf(
         Slot(0f, -2.5f, 180f),
         Slot(-7.4f, 6.6f, 90f),
         Slot(-7.4f, 1.6f, 90f),
         Slot(13.8f, 8.9f, 90f),
-        Slot(-13.8f, 8.9f, 90f)
+        Slot(-13.8f, 8.9f, 90f),
+        Slot(7.8f, -0.6f, 180f),
+        Slot(-6.75f, -3.7f, 180f)
     )
 
     /** Rute kendaraan masuk dari jalan utama (timur, lajur barat) ke slot. */
@@ -77,6 +87,22 @@ object CustomerLayout {
         3 -> listOf(
             Vector3(34f, 0f, 15.85f), Vector3(19f, 0f, 15.85f),
             Vector3(15.5f, 0f, 12.2f), Vector3(13.8f, 0f, 8.9f)
+        )
+        // Slot 5 timur-dalam: celah fasad kanan, koridor tengah-timur
+        // (bebas antrean kasir z 6,2 dan scanner/lemari), parkir nose-utara.
+        5 -> listOf(
+            Vector3(34f, 0f, 15.85f), Vector3(7f, 0f, 15.85f),
+            Vector3(2.5f, 0f, 12.6f), Vector3(2.5f, 0f, 8.6f),
+            Vector3(4.0f, 0f, 5.2f), Vector3(5.4f, 0f, 3.2f),
+            Vector3(7.8f, 0f, 1.0f), Vector3(7.8f, 0f, -0.6f)
+        )
+        // Slot 6 bay 2: celah fasad kiri, koridor x -3,3 di timur slot
+        // antrean barat, lalu belok masuk bay (bebas tiang lift bay 2).
+        6 -> listOf(
+            Vector3(34f, 0f, 15.85f), Vector3(4f, 0f, 15.85f),
+            Vector3(-2.9f, 0f, 11.5f), Vector3(-2.9f, 0f, 8.6f),
+            Vector3(-3.3f, 0f, 4.5f), Vector3(-3.3f, 0f, -0.8f),
+            Vector3(-6.75f, 0f, -3.7f)
         )
         else -> listOf(
             Vector3(34f, 0f, 15.85f), Vector3(-6f, 0f, 15.85f),
@@ -104,6 +130,17 @@ object CustomerLayout {
         3 -> listOf(
             Vector3(15.5f, 0f, 12.15f), Vector3(36f, 0f, 12.15f)
         )
+        5 -> listOf(
+            Vector3(7.8f, 0f, 1.0f), Vector3(5.8f, 0f, 4.2f),
+            Vector3(1.5f, 0f, 5.6f), Vector3(2.5f, 0f, 8.6f),
+            Vector3(2.5f, 0f, 11.8f), Vector3(5f, 0f, 12.15f),
+            Vector3(36f, 0f, 12.15f)
+        )
+        6 -> listOf(
+            Vector3(-3.3f, 0f, -0.8f), Vector3(-3.3f, 0f, 4.5f),
+            Vector3(-2.9f, 0f, 8.6f), Vector3(-2.9f, 0f, 11.5f),
+            Vector3(2f, 0f, 12.15f), Vector3(36f, 0f, 12.15f)
+        )
         else -> listOf(
             Vector3(-11.5f, 0f, 12.15f), Vector3(36f, 0f, 12.15f)
         )
@@ -114,9 +151,52 @@ object CustomerLayout {
         if (from == to) return emptyList()
         val target = SLOTS[to]
         return when {
+            // Bay 2 (6) -> bay utama: keluar ke koridor x -3,3 dulu,
+            // tidak memotong slot antrean barat / tiang lift.
+            to == 0 && from == 6 -> listOf(
+                Vector3(-3.3f, 0f, -0.8f), Vector3(-3.3f, 0f, 4.5f),
+                Vector3(-3.2f, 0f, 6.8f), Vector3(0f, 0f, 6.2f),
+                Vector3(0f, 0f, 3.5f), Vector3(target.x, 0f, target.z)
+            )
+            // Timur-dalam (5) -> bay utama lewat koridor tengah.
+            to == 0 && from == 5 -> listOf(
+                Vector3(7.8f, 0f, 1.0f), Vector3(5.8f, 0f, 4.2f),
+                Vector3(1.5f, 0f, 5.6f), Vector3(0f, 0f, 3.5f),
+                Vector3(target.x, 0f, target.z)
+            )
             to == 0 -> listOf(
                 Vector3(-3.2f, 0f, 6.8f), Vector3(0f, 0f, 6.2f),
                 Vector3(0f, 0f, 3.5f), Vector3(target.x, 0f, target.z)
+            )
+            // Bay 2 -> slot timur-dalam / halaman / antrean barat.
+            from == 6 && to == 5 -> listOf(
+                Vector3(-3.3f, 0f, -0.8f), Vector3(-3.3f, 0f, 3.6f),
+                Vector3(0.5f, 0f, 5.6f), Vector3(5.8f, 0f, 4.2f),
+                Vector3(7.8f, 0f, 1.0f), Vector3(target.x, 0f, target.z)
+            )
+            from == 6 && (to == 3 || to == 4) -> listOf(
+                Vector3(-3.3f, 0f, -0.8f), Vector3(-3.3f, 0f, 4.5f),
+                Vector3(-2.9f, 0f, 8.6f), Vector3(-2.9f, 0f, 11.5f),
+                Vector3(if (to == 3) 11.5f else -11.5f, 0f, 12.2f),
+                Vector3(target.x, 0f, target.z)
+            )
+            from == 6 -> listOf(
+                Vector3(-3.3f, 0f, -0.8f), Vector3(-3.4f, 0f, 5.2f),
+                Vector3(target.x, 0f, target.z)
+            )
+            // Timur-dalam -> halaman / antrean barat, lewat celah fasad
+            // kanan atau koridor tengah (bebas antrean kasir).
+            from == 5 && (to == 3 || to == 4) -> listOf(
+                Vector3(7.8f, 0f, 1.0f), Vector3(5.8f, 0f, 4.2f),
+                Vector3(1.5f, 0f, 5.6f), Vector3(2.5f, 0f, 8.6f),
+                Vector3(2.9f, 0f, 11.0f),
+                Vector3(if (to == 3) 11.5f else -11.5f, 0f, 12.2f),
+                Vector3(target.x, 0f, target.z)
+            )
+            from == 5 -> listOf(
+                Vector3(7.8f, 0f, 1.0f), Vector3(5.8f, 0f, 4.2f),
+                Vector3(1.5f, 0f, 5.6f), Vector3(-3.4f, 0f, 5.2f),
+                Vector3(target.x, 0f, target.z)
             )
             from == 3 || from == 4 -> entryPath(to).drop(1)
             else -> listOf(
@@ -155,6 +235,17 @@ object CustomerLayout {
             3 -> listOf(
                 Vector3(13.4f, 0f, 11.2f), Vector3(2.9f, 0f, 11.0f),
                 Vector3(2.9f, 0f, 8.6f), Vector3(5.5f, 0f, 7.4f)
+            )
+            // Slot 5: pintu di sisi barat kendaraan, jalan ke koridor kasir.
+            5 -> listOf(
+                Vector3(5.6f, 0f, 2.8f), Vector3(5.2f, 0f, 6.2f)
+            )
+            // Slot 6 bay 2: pintu barat, memutari buritan ke timur slot
+            // antrean barat, lalu koridor tengah ke kasir.
+            6 -> listOf(
+                Vector3(-8.3f, 0f, -0.9f), Vector3(-4.2f, 0f, -0.9f),
+                Vector3(-4.2f, 0f, 2.6f), Vector3(0f, 0f, 5.6f),
+                Vector3(5.2f, 0f, 6.2f)
             )
             else -> listOf(
                 Vector3(-13.4f, 0f, 11.2f), Vector3(-2.9f, 0f, 11.0f),
@@ -225,6 +316,8 @@ private class CustomerActor(
 ) {
     var slot: Int = 0
     var chairIndex: Int = -1
+    /** Geser duduk bila kursi berbagi (pelanggan ke-6/7, antrean 7). */
+    var seatOffsetX: Float = 0f
     var timer: Float = 0f
     var doorOpen: Float = 0f
     var wheelSpin: Float = 0f
@@ -242,7 +335,8 @@ private class CustomerActor(
  * masuk dari jalan, turun, kasir (jelaskan), duduk menunggu, servis
  * (lift naik + percikan alat), kasir (bayar), kembali, pergi.
  *
- * Biaya: maks 5 aktor (batas antrean), grup dinamis biasa dengan LOD
+ * Biaya: maks 7 aktor (batas antrean WORKSHOP_LUAS; 5 tanpa upgrade),
+ * grup dinamis biasa dengan LOD
  * v8; tidak ada aktor sama sekali sebelum pelanggan pertama datang
  * (garasi awal kosong).
  */
@@ -414,8 +508,12 @@ class CustomerActorManager(
     private fun claimChair(actor: CustomerActor): Int {
         if (actor.chairIndex >= 0) return actor.chairIndex
         val free = chairOwners.indexOfFirst { it == -1 }
+        // Antrean 7 > 5 kursi: pelanggan ke-6/7 berbagi kursi dengan
+        // geser duduk 0,30 m (setengah di sandaran tangan) supaya dua
+        // orang tidak menyatu di titik yang sama persis.
         val idx = if (free >= 0) free else actor.slot % chairOwners.size
-        chairOwners[idx] = actor.order.id
+        actor.seatOffsetX = if (free >= 0) 0f else 0.30f
+        if (free >= 0) chairOwners[idx] = actor.order.id
         actor.chairIndex = idx
         return idx
     }
@@ -435,7 +533,7 @@ class CustomerActorManager(
         // Pinggul turun ke dudukan: asal grup di bawah lantai sebesar
         // selisih tinggi pinggul berdiri (0,92) dan dudukan (0,46).
         val sitY = 0.10f + CustomerLayout.CHAIR_SEAT_Y - 0.92f
-        actor.person.position.set(chair.x, if (instant) sitY else actor.person.position.y, chair.z)
+        actor.person.position.set(chair.x + actor.seatOffsetX, if (instant) sitY else actor.person.position.y, chair.z)
         actor.person.yawDeg = CustomerLayout.CHAIR_YAW
         actor.person.update(elapsed, 0f, 0f)
     }
@@ -624,8 +722,8 @@ class CustomerActorManager(
                     val chair = CustomerLayout.CHAIRS[claimChair(actor)]
                     walkDirect(actor, listOf(
                         Vector3(8.0f, 0f, 7.6f),
-                        Vector3(chair.x, 0f, 8.25f),
-                        Vector3(chair.x, 0f, chair.z)
+                        Vector3(chair.x + actor.seatOffsetX, 0f, 8.25f),
+                        Vector3(chair.x + actor.seatOffsetX, 0f, chair.z)
                     ), CustomerLayout.CHAIR_YAW)
                 }
             }
@@ -647,9 +745,15 @@ class CustomerActorManager(
             }
             CustomerPhase.WAITING_SEATED -> {
                 seatPerson(actor, instant = true)
+                // Idle duduk: badan/kepala menoleh pelan bergantian arah
+                // (fase per pelanggan), tidak kaku menghadap lurus.
+                actor.person.yawDeg = CustomerLayout.CHAIR_YAW +
+                    sin(elapsed * 0.42f + order.id * 1.7f) * 8f
             }
             CustomerPhase.IN_SERVICE -> {
                 seatPerson(actor, instant = true)
+                actor.person.yawDeg = CustomerLayout.CHAIR_YAW +
+                    sin(elapsed * 0.35f + order.id * 2.3f) * 6f
                 // Lift: kendaraan naik di awal, turun menjelang selesai.
                 val ratio = order.progressRatio
                 val targetLift = when {
