@@ -1,24 +1,26 @@
 package com.bengkel.life.economy
 
 /**
- * Preset panjang hari (v9): berapa detik nyata untuk 1 jam game.
- * Default NORMAL 20 detik/jam = 8 menit per hari penuh (v8: 8 detik/jam,
- * terasa terlalu cepat). Ekonomi per hari tidak berubah oleh preset ini.
+ * Preset panjang hari (v10): berapa detik nyata untuk 1 jam game.
+ * Pengguna menilai jam v9 (Normal 20 detik/jam) masih berlari, jadi
+ * semua preset diperlambat berarti: Normal kini 60 detik/jam
+ * (1 detik nyata = 1 menit game, 24 menit per hari). Ekonomi per hari
+ * tidak berubah oleh preset ini.
  */
 enum class DayLengthPreset(
     val label: String,
     val secondsPerGameHour: Float
 ) {
-    CEPAT("Cepat", 10f),
-    NORMAL("Normal", 20f),
-    LAMBAT("Lambat", 35f),
-    SANGAT_LAMBAT("Sangat Lambat", 55f);
+    CEPAT("Cepat", 30f),
+    NORMAL("Normal", 60f),
+    LAMBAT("Lambat", 100f),
+    SANGAT_LAMBAT("Sangat Lambat", 160f);
 
     /** Durasi satu hari penuh (24 jam game) dalam menit nyata. */
     val minutesPerDay: Float
         get() = secondsPerGameHour * 24f / 60f
 
-    /** Mis. "8 menit/hari" atau "22 menit/hari". */
+    /** Mis. "24 menit/hari" atau "64 menit/hari". */
     val durationLabel: String
         get() {
             val m = minutesPerDay
@@ -27,7 +29,7 @@ enum class DayLengthPreset(
             return "$text menit/hari"
         }
 
-    /** Mis. "Normal (20 dtk/jam, 8 menit/hari)". */
+    /** Mis. "Normal (60 dtk/jam, 24 menit/hari)". */
     val fullLabel: String
         get() = "$label (${secondsPerGameHour.toInt()} dtk/jam, $durationLabel)"
 

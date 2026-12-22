@@ -74,12 +74,12 @@ object WargaAsset {
                 lp(Y(0.05f), thighR * 0.92f, thighR)
             ), legX, hipY, 0f, if (child && variant % 2 == 0) pants else legColor,
                 segments = 20, tex = fabric)
-            thigh.swingAmp = 24f; thigh.swingPhase = phase
+            thigh.swingAmp = 24f; thigh.swingPhase = phase; thigh.poseKind = 1
             // lutut
             val knee = b.sphere(g, thighR * 0.74f, legX, hipY, 0f, legColor,
                 sx = 0.95f, sy = 1.05f, sz = 0.95f, segW = 12, segH = 10)
             knee.pivotOffset.set(0f, -Y(0.455f), 0.008f)
-            knee.swingAmp = 24f; knee.swingPhase = phase
+            knee.swingAmp = 24f; knee.swingPhase = phase; knee.poseKind = 1
             val shin = b.lathe(g, listOf(
                 lp(-Y(0.83f), shinR * 0.62f, shinR * 0.68f),
                 lp(-Y(0.74f), shinR * 0.78f, shinR * 0.86f),
@@ -87,7 +87,7 @@ object WargaAsset {
                 lp(-Y(0.48f), shinR * 0.94f, shinR),
                 lp(-Y(0.43f), shinR * 0.88f, shinR * 0.94f)
             ), legX, hipY, 0f, legColor, segments = 20, tex = if (legColor == skin) null else fabric)
-            shin.swingAmp = 20f; shin.swingPhase = phase + 0.35f
+            shin.swingAmp = 20f; shin.swingPhase = phase + 0.35f; shin.poseKind = 2
             // engkel + kaos kaki/celana bawah
             val ankle = b.lathe(g, listOf(
                 lp(-Y(0.885f), shinR * 0.62f, shinR * 0.66f),
@@ -95,7 +95,7 @@ object WargaAsset {
                 lp(-Y(0.805f), shinR * 0.76f, shinR * 0.80f)
             ), legX, hipY, 0f, if (child) Palette.WHITE else legColor, segments = 18,
                 tex = if (child) null else fabric)
-            ankle.swingAmp = 20f; ankle.swingPhase = phase + 0.35f
+            ankle.swingAmp = 20f; ankle.swingPhase = phase + 0.35f; ankle.poseKind = 2
 
             val sandal = elder || look.style == WargaStyle.BAPAK_PECI
             val shoeColor = when {
@@ -109,16 +109,16 @@ object WargaAsset {
             val shoe = b.sphere(g, 0.075f * w, legX, hipY, 0f, shoeColor,
                 sx = 0.62f, sy = 0.42f, sz = 1.85f, segW = 14, segH = 10)
             shoe.pivotOffset.set(0f, -Y(0.885f), 0.055f)
-            shoe.swingAmp = 20f; shoe.swingPhase = phase + 0.35f
+            shoe.swingAmp = 20f; shoe.swingPhase = phase + 0.35f; shoe.poseKind = 2
             val sole = b.sphere(g, 0.076f * w, legX, hipY, 0f, col(0x1E1C1A),
                 sx = 0.64f, sy = 0.20f, sz = 1.90f, segW = 14, segH = 8)
             sole.pivotOffset.set(0f, -Y(0.912f), 0.055f)
-            sole.swingAmp = 20f; sole.swingPhase = phase + 0.35f
+            sole.swingAmp = 20f; sole.swingPhase = phase + 0.35f; sole.poseKind = 2
             if (sandal) {
                 val foot = b.sphere(g, 0.058f * w, legX, hipY, 0f, skin,
                     sx = 0.66f, sy = 0.36f, sz = 1.55f, segW = 12, segH = 8)
                 foot.pivotOffset.set(0f, -Y(0.878f), 0.045f)
-                foot.swingAmp = 20f; foot.swingPhase = phase + 0.35f
+                foot.swingAmp = 20f; foot.swingPhase = phase + 0.35f; foot.poseKind = 2
             }
         }
 
@@ -308,12 +308,12 @@ object WargaAsset {
                 lp(Y(0.032f), upperR * 0.66f, upperR * 0.70f)
             ), sxPos, shoulderY, stoop, torsoColor, segments = 22, tex = torsoTex)
             upper.euler.z = side * 8.0f
-            upper.swingAmp = 20f; upper.swingPhase = phase
+            upper.swingAmp = 20f; upper.swingPhase = phase; upper.poseKind = 3
             // siku membulat tepat di sumbu lengan (offset dalam frame rotasi)
             val elbow = b.sphere(g, upperR * 0.80f, sxPos, shoulderY, stoop,
                 if (longSleeve) torsoColor else skin, segW = 16, segH = 12)
             elbow.pivotOffset.set(0f, -Y(0.27f), 0f)
-            elbow.swingAmp = 20f; elbow.swingPhase = phase
+            elbow.swingAmp = 20f; elbow.swingPhase = phase; elbow.poseKind = 3
             // lengan bawah meruncing ke pergelangan, sedikit menekuk ke depan
             val foreColor = if (longSleeve) torsoColor else skin
             val fore = b.lathe(g, listOf(
@@ -326,7 +326,7 @@ object WargaAsset {
             ), sxPos, shoulderY, stoop, foreColor, segments = 22,
                 tex = if (longSleeve) torsoTex else null)
             fore.euler.x = -7f; fore.euler.z = side * 8.5f
-            fore.swingAmp = 20f; fore.swingPhase = phase
+            fore.swingAmp = 20f; fore.swingPhase = phase; fore.poseKind = 3
             if (!longSleeve) {
                 // manset lengan pendek mengikuti taper lengan atas
                 val cuff = b.lathe(g, listOf(
@@ -335,7 +335,7 @@ object WargaAsset {
                     lp(-Y(0.176f), upperR * 0.99f, upperR * 1.02f)
                 ), sxPos, shoulderY, stoop, torsoColor, segments = 22, tex = torsoTex)
                 cuff.euler.z = side * 8.0f
-                cuff.swingAmp = 20f; cuff.swingPhase = phase
+                cuff.swingAmp = 20f; cuff.swingPhase = phase; cuff.poseKind = 3
             } else {
                 // manset pergelangan lengan panjang
                 val cuff = b.lathe(g, listOf(
@@ -343,7 +343,7 @@ object WargaAsset {
                     lp(-Y(0.482f), foreR * 0.78f, foreR * 0.82f)
                 ), sxPos, shoulderY, stoop, torsoColor, segments = 20, tex = torsoTex)
                 cuff.euler.x = -7f; cuff.euler.z = side * 8.5f
-                cuff.swingAmp = 20f; cuff.swingPhase = phase
+                cuff.swingAmp = 20f; cuff.swingPhase = phase; cuff.poseKind = 3
             }
             if (side < 0 && look.style == WargaStyle.PRIA && variant % 2 == 1) {
                 // tali jam mengikuti pergelangan
@@ -352,7 +352,7 @@ object WargaAsset {
                     lp(-Y(0.474f), foreR * 0.80f, foreR * 0.84f)
                 ), sxPos, shoulderY, stoop, col(0x2A2A2C), segments = 20)
                 watch.euler.x = -7f; watch.euler.z = side * 8.5f
-                watch.swingAmp = 20f; watch.swingPhase = phase
+                watch.swingAmp = 20f; watch.swingPhase = phase; watch.poseKind = 3
             }
             // telapak menyatu pergelangan sampai ujung jari membulat
             val hand = b.lathe(g, listOf(
@@ -364,7 +364,7 @@ object WargaAsset {
                 lp(-Y(0.492f), 0.024f * w, 0.014f * w)
             ), sxPos, shoulderY, stoop, skin, segments = 20)
             hand.euler.x = -7f; hand.euler.z = side * 8.5f
-            hand.swingAmp = 20f; hand.swingPhase = phase
+            hand.swingAmp = 20f; hand.swingPhase = phase; hand.poseKind = 3
             // jari pendek: pangkal tertanam jauh di dalam telapak,
             // hanya ujungnya yang membentuk lekuk jari — tidak melayang
             for (f in 0 until 4) {
@@ -377,7 +377,7 @@ object WargaAsset {
                     lp(-Y(0.592f), 0.0082f * w, 0.0078f * w, 0f, fx)
                 ), sxPos, shoulderY, stoop, skin, segments = 12)
                 finger.euler.x = -7f; finger.euler.z = side * 8.5f
-                finger.swingAmp = 20f; finger.swingPhase = phase
+                finger.swingAmp = 20f; finger.swingPhase = phase; finger.poseKind = 3
             }
             // jempol menempel sisi dalam telapak, pangkal tertanam
             val thumb = b.lathe(g, listOf(
@@ -387,7 +387,7 @@ object WargaAsset {
                 lp(-Y(0.528f), 0.0088f * w, 0.0084f * w, 0f, -side * 0.020f)
             ), sxPos, shoulderY, stoop, skin, segments = 12)
             thumb.euler.x = -7f; thumb.euler.z = side * 8.5f
-            thumb.swingAmp = 20f; thumb.swingPhase = phase
+            thumb.swingAmp = 20f; thumb.swingPhase = phase; thumb.poseKind = 3
         }
 
         // ---------- Leher, kepala berahang, wajah halus ----------

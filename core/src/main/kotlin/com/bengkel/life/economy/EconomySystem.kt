@@ -66,8 +66,10 @@ class EconomySystem(
     var lastMonthlyRentDay: Int = 0
         private set
 
-    private var todayRevenue: Int = 0
-    private var todayPartsExpense: Int = 0
+    var todayRevenue: Int = 0
+        private set
+    var todayPartsExpense: Int = 0
+        private set
 
     var lastReport: DailyFinancialReport? = null
         private set
@@ -194,5 +196,11 @@ class EconomySystem(
         lastMonthlyRentDay = lastMonthlyRentDayVal.coerceAtLeast(0)
         todayRevenue = 0
         todayPartsExpense = 0
+    }
+
+    /** Pulihkan counter rekap hari berjalan dari save (tanpa mengubah kas). */
+    fun restoreDailyCounters(revenue: Int, partsExpense: Int) {
+        todayRevenue = revenue.coerceAtLeast(0)
+        todayPartsExpense = partsExpense.coerceAtLeast(0)
     }
 }

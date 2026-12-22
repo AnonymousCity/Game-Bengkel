@@ -226,6 +226,8 @@ class MainMenuScreen(
 
     private var lookSensitivity: Float = initialSensitivity.coerceIn(0.10f, 0.50f)
     private var showSettings: Boolean = false
+    /** Konfirmasi timpa save saat GAME BARU ditekan padahal ada save. */
+    private var confirmNewGame: Boolean = false
     private var pendingAction: (() -> Unit)? = null
     private var disposed: Boolean = false
 
@@ -236,7 +238,10 @@ class MainMenuScreen(
         val backProcessor = object : InputAdapter() {
             override fun keyDown(keycode: Int): Boolean {
                 if (keycode == Input.Keys.BACK || keycode == Input.Keys.ESCAPE) {
-                    if (showSettings) {
+                    if (confirmNewGame) {
+                        confirmNewGame = false
+                        rebuildUi()
+                    } else if (showSettings) {
                         showSettings = false
                         rebuildUi()
                     } else if (keycode == Input.Keys.BACK) {
@@ -431,7 +436,28 @@ class MainMenuScreen(
         panel.add(Label("LIFE SIMULATOR", accentStyle)).left().padBottom(6f).row()
         panel.add(Table().apply { background = dividerDrawable })
             .width(332f).height(2f).left().padBottom(10f).row()
-        if (!showSettings) {
+        if (confirmNewGame) {
+            // GAME BARU menimpa save lama seketika (reset langsung
+            // menyimpan), jadi wajib konfirmasi eksplisit dulu supaya
+            // salah ketuk tidak menghapus progres pemain.
+            val label = saveSystem.savedGameLabel() ?: "save lama"
+            panel.add(
+                Label("Mulai game baru akan\nMENGHAPUS save $label.\nProgres lama tidak bisa\ndikembalikan.", subtitleStyle)
+            ).left().padBottom(20f).row()
+            panel.add(
+                menuButton("YA, HAPUS & MULAI BARU") {
+                    pendingAction = {
+                        game.setScreen(GameScreen(game, resetNewGame = true, lookSensitivity = lookSensitivity))
+                    }
+                }
+            ).width(332f).height(58f).left().padBottom(12f).row()
+            panel.add(
+                menuButton("BATAL", primary = false) {
+                    confirmNewGame = false
+                    rebuildUi()
+                }
+            ).width(332f).height(54f).left().row()
+        } else if (!showSettings) {
             panel.add(
                 Label("Kelola bengkel warisan ayah,\nservis kendaraan warga kota,\ndan lunasi utang lama.", subtitleStyle)
             ).left().padBottom(20f).row()
@@ -446,8 +472,13 @@ class MainMenuScreen(
             }
             panel.add(
                 menuButton("GAME BARU") {
-                    pendingAction = {
-                        game.setScreen(GameScreen(game, resetNewGame = true, lookSensitivity = lookSensitivity))
+                    if (saveSystem.hasSavedGame()) {
+                        confirmNewGame = true
+                        rebuildUi()
+                    } else {
+                        pendingAction = {
+                            game.setScreen(GameScreen(game, resetNewGame = true, lookSensitivity = lookSensitivity))
+                        }
                     }
                 }
             ).width(332f).height(58f).left().padBottom(12f).row()

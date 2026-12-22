@@ -23,6 +23,7 @@ import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import com.bengkel.life.physics.BulletPhysicsWorld
+import com.bengkel.life.workshop.CustomerOrder
 import com.bengkel.life.world.assets.AlatBengkelAsset
 import com.bengkel.life.world.assets.AssetBuilder
 import com.bengkel.life.world.assets.AssetGroup
@@ -244,13 +245,22 @@ class WorkshopWorld3D(
             group, route, startDist, baseSpeed, wheelRadius, length, lateralOffset
         )
         vehicle.yawDeg = route.posAt(startDist, vehicle.tmpPos)
-        group.place(vehicle.tmpPos.x, 0.10f, vehicle.tmpPos.z, vehicle.yawDeg)
+        // Posisi awal ikut offset lateral (sama seperti update), supaya
+        // motor tidak tampil di garis tengah lajur pada frame pertama.
+        val yawRad = Math.toRadians(vehicle.yawDeg.toDouble())
+        group.place(
+            vehicle.tmpPos.x + cos(yawRad).toFloat() * lateralOffset, 0.10f,
+            vehicle.tmpPos.z - sin(yawRad).toFloat() * lateralOffset,
+            vehicle.yawDeg
+        )
         dynamicGroups.add(group)
         trafficVehicles.add(vehicle)
         dynamicLightParts.addAll(group.parts.filter { it.lightKind == 1 || it.lightKind == 2 })
     }
 
-    private lateinit var serviceCar: MobilResult
+    // Aktor pelanggan v10 (kendaraan + orang per order). Dibuat setelah
+    // dynamicGroups siap; garasi awal kosong tanpa kendaraan pelanggan.
+    private lateinit var customerActors: CustomerActorManager
     private var statusBeacon: AssetGroup? = null
     private var kasirGroup: AssetGroup? = null
     private var pamanGroup: AssetGroup? = null
@@ -377,6 +387,7 @@ class WorkshopWorld3D(
     private val tmpWalkerPos = Vector3()
 
     init {
+        customerActors = CustomerActorManager(assets, dynamicGroups, dynamicLightParts)
         buildEnvironment()
         buildBoundary()
         buildWorkshopInterior()
@@ -951,6 +962,11 @@ class WorkshopWorld3D(
         addCollider(0.6f, 4.6f, 20f, 12f, 2.3f, 0f)
         addCollider(5.2f, 3.2f, 0.5f, -8.7f, 1.6f, 10f) // rolling door kiri
         addCollider(5.2f, 3.2f, 0.5f, 8.7f, 1.6f, 10f)  // rolling door kanan
+        // Pilar fasad di celah pintu masuk tengah juga harus solid;
+        // sebelumnya pemain bisa berjalan menembusnya.
+        for (px in listOf(-5.8f, 0f, 5.8f)) {
+            addCollider(0.65f, 4.6f, 0.65f, px, 2.3f, 10f)
+        }
 
         // ---- Toko bangunan di seberang jalan (interior bisa dimasuki) ----
         addStatic(BangunanAsset.tokoBangunan(assets), 0f, 0f, 27f, 180f)
@@ -1345,8 +1361,42 @@ class WorkshopWorld3D(
         upgradeGroup("spray_poles", AlatBengkelAsset.sprayGunPoles(assets), -7.9f, 7.55f, 18f)
         upgradeGroup("scanner", AlatBengkelAsset.scannerObd(assets), 4.75f, 2.7f, -28f)
 
+        // ---- Meja kasir + ruang tunggu pelanggan (v10) ----
+        // Kasir di kanan depan menghadap ke barat (sisi pelanggan);
+        // kursi tunggu sepanjang dinding depan kanan menghadap ke dalam.
+        addStatic(
+            AlatBengkelAsset.mejaKasir(assets),
+            CustomerLayout.CASHIER_DESK.x, 0.10f, CustomerLayout.CASHIER_DESK.z, -90f
+        )
+        addCollider(
+            0.95f, 1.25f, 2.2f,
+            CustomerLayout.CASHIER_DESK.x, 0.65f, CustomerLayout.CASHIER_DESK.z,
+            InteractableTarget("bengkel_kasir", "Kasir Bengkel", InteractableKind.WORKSHOP_CASHIER)
+        )
+        val cushionColors = listOf(
+            col(0x1F6E74), col(0xE86A17), col(0x2E5E8A), col(0x7A4A21), col(0x3E7C4F)
+        )
+        CustomerLayout.CHAIRS.forEachIndexed { i, chair ->
+            addStatic(
+                AlatBengkelAsset.kursiTunggu(assets, cushionColors[i % cushionColors.size]),
+                chair.x, 0.10f, chair.z, CustomerLayout.CHAIR_YAW
+            )
+            addCollider(0.62f, 0.95f, 0.62f, chair.x, 0.48f, chair.z)
+        }
+        // Meja tunggu di ujung barisan kursi (tidak memblokir jalan duduk)
+        addStatic(AlatBengkelAsset.mejaTunggu(assets), 9.35f, 0.10f, 9.02f, 90f)
+        addCollider(0.6f, 0.55f, 1.2f, 9.35f, 0.28f, 9.02f)
+        // Karpet ruang tunggu + papan petunjuk di dinding depan
+        val waitingDecor = AssetGroup()
+        assets.box(waitingDecor, 6.4f, 0.03f, 1.9f, 6.1f, 0.115f, 8.75f, col(0x274B5E))
+        assets.box(waitingDecor, 6.4f, 0.035f, 0.14f, 6.1f, 0.12f, 7.85f, Palette.ORANGE)
+        assets.box(waitingDecor, 2.2f, 0.75f, 0.06f, 6.1f, 2.35f, 9.68f, Palette.WHITE,
+            tex = "poster_servis.png", emissive = true, texFit = true)
+        addStatic(waitingDecor, 0f, 0f, 0f)
+
         // Kerucut pengaman di halaman depan
-        for ((cx, cz) in listOf(-4.2f to 8.6f, 4.2f to 8.6f, -4.2f to 5.4f, 4.2f to 5.4f)) {
+        // (kerucut 4,2/8,6 dihapus: kini area ruang tunggu)
+        for ((cx, cz) in listOf(-4.2f to 8.6f, -4.2f to 5.4f, 4.2f to 5.4f)) {
             addStatic(AlatBengkelAsset.coneLaluLintas(assets), cx, 0.06f, cz, cx * 9f)
         }
     }
@@ -1356,10 +1406,9 @@ class WorkshopWorld3D(
     // ------------------------------------------------------------------
 
     private fun buildVehicles() {
-        // Mobil servis di lift (warna bisa diganti sistem servis)
-        serviceCar = MobilAsset.create(assets, MobilType.SEDAN, col(0x2E7FB8), uniqueBody = true)
-        addStatic(serviceCar.group, 0f, 0.10f, -2.5f, 0f,
-            nonMergeableParts = serviceCar.bodyParts.toSet()) // hanya bodi yang warnanya bisa diganti
+        // v10: garasi awal KOSONG. Kendaraan pelanggan adalah aktor
+        // dinamis (CustomerActorManager) yang datang dari jalan; di sini
+        // hanya collider area servis untuk interaksi AKSI.
         addCollider(2.0f, 1.7f, 4.5f, 0f, 0.95f, -2.5f,
             InteractableTarget("service_bay", "Kendaraan Servis", InteractableKind.SERVICE_VEHICLE))
 
@@ -1368,13 +1417,15 @@ class WorkshopWorld3D(
         assets.box(beacon, 0.46f, 0.26f, 0.46f, 0f, 0f, 0f, col(0x40BFE8), emissive = true, unique = true)
         assets.box(beacon, 0.56f, 0.07f, 0.56f, 0f, -0.17f, 0f, Palette.STEEL_DARK)
         beacon.place(0f, 2.15f, -2.5f)
+        beacon.scaleFactor = 0.001f // sembunyi sampai ada kendaraan di bay
+        beacon.update(0f, 0f, 0f)
         statusBeacon = beacon
         dynamicGroups.add(beacon)
 
         // Mobil parkir
+        // v10: tidak ada mobil parkir di dalam garasi (area antrean
+        // pelanggan); yang tersisa parkir di luar bengkel.
         val parked = listOf(
-            Triple(MobilType.MPV, col(0xC0C6CC), Triple(-7.6f, 6.9f, 90f)),
-            Triple(MobilType.HATCHBACK, col(0xC0392B), Triple(7.8f, 6.9f, 90f)),
             Triple(MobilType.PICKUP, col(0x2E7D4F), Triple(11.5f, 22.5f, 180f)),
             Triple(MobilType.SEDAN, col(0x22262B), Triple(15.5f, 53.6f, 90f)),
             Triple(MobilType.MPV, col(0x7A4A21), Triple(-19f, 8.9f, 90f))
@@ -1438,15 +1489,17 @@ class WorkshopWorld3D(
             val motor = MotorAsset.create(assets, spec.type, spec.color, rider, passenger, spec.topBox)
             addTraffic(motor, spec.route, spec.startDist, spec.speed,
                 wheelRadius = 0.30f, length = 2.0f, crowdPriority = spec.crowd,
-                lateralOffset = 1.25f)
+                // Offset kiri kecil saja: garis lajur jalan sekunder
+                // sudah 1,85 m dari pusat jalan selebar 5 m (tepi aspal
+                // 2,5 m), jadi offset 1,25 m lama menaruh motor di atas
+                // trotoar (pusat 3,10 m) menembus lampu/rambu/motor
+                // parkir. 0,30 m menaruh tepi motor tepat di tepi aspal.
+                lateralOffset = 0.30f)
         }
 
         // Motor parkir miring di standar samping (tanpa pengendara)
         val parked = listOf(
-            Triple(MotorType.MATIC, col(0x2E7D4F), Triple(-5.25f, 8.85f, 96f)),
-            Triple(MotorType.BEBEK, col(0xB85C1E), Triple(-4.4f, 8.85f, 84f)),
             Triple(MotorType.MATIC, col(0x5B2C6F), Triple(7.4f, 20.6f, -88f)),
-            Triple(MotorType.MATIC, col(0xC0C6CC), Triple(14.2f, 8.8f, 90f)),
             Triple(MotorType.MATIC, col(0xF2C230), Triple(-13.5f, 44.9f, 90f))
         )
         for ((index, spec) in parked.withIndex()) {
@@ -1477,13 +1530,16 @@ class WorkshopWorld3D(
             wargaWalkers.add(WargaWalker(group, from, to, speed, startProgress))
         }
 
-        // Trotoar depan bengkel & seberang toko bangunan
-        walker(0, Vector3(-30f, 0.14f, 9.1f), Vector3(30f, 0.14f, 9.1f), 1.25f, 0.25f)
+        // Trotoar depan bengkel & seberang toko bangunan. Jalur dibagi
+        // dua segmen di luar badan bengkel (x +-12): jalur lurus lama
+        // menembus dinding samping bengkel dan kendaraan parkir.
+        walker(0, Vector3(-30f, 0.14f, 9.1f), Vector3(-13f, 0.14f, 9.1f), 1.25f, 0.25f)
+        walker(0, Vector3(30f, 0.14f, 9.1f), Vector3(13f, 0.14f, 9.1f), 1.25f, 0.6f, crowdPriority = 1)
         walker(3, Vector3(32f, 0.16f, 18.9f), Vector3(-32f, 0.16f, 18.9f), 1.1f, 0.55f, crowdPriority = 1)
         // Ibu belanja di teras toko bangunan
         walker(4, Vector3(-6f, 0.12f, 20.35f), Vector3(6f, 0.12f, 20.35f), 0.7f, 0.4f)
         // Mekanik mondar-mandir di dalam bengkel
-        walker(5, Vector3(2.9f, 0.10f, 2.8f), Vector3(2.9f, 0.10f, -5.6f), 1.0f, 0.15f)
+        walker(5, Vector3(-5.5f, 0.10f, 1.5f), Vector3(-5.5f, 0.10f, -6.5f), 1.0f, 0.15f) // sisi barat, tidak menghalangi kamera servis timur
         // Anak sekolah di trotoar seberang
         walker(6, Vector3(-17f, 0.16f, 18.9f), Vector3(-3f, 0.16f, 18.9f), 1.55f, 0.7f, crowdPriority = 1) // anak sudah berproporsi anak di WargaAsset v5
         // Bapak peci jalan ke arah SPBU
@@ -1492,21 +1548,21 @@ class WorkshopWorld3D(
         walker(1, Vector3(8f, 0.10f, 18.6f), Vector3(8f, 0.06f, 9.6f), 1.35f, 0.1f)
         // Warga jalan di trotoar depan bengkel (bukan pelanggan: awal game
         // bengkel tutup dan belum ada pelanggan)
-        walker(7, Vector3(5.5f, 0.14f, 9.1f), Vector3(10.5f, 0.14f, 9.1f), 0.85f, 0.3f)
+        // (walker trotoar dalam lama dihapus: kini area ruang tunggu v10)
         // Warga blok baru: trotoar jalan lingkungan utara & selatan,
         // jalan penghubung timur, dan depan ruko selatan
-        walker(8, Vector3(-44f, 0.13f, -21.85f), Vector3(44f, 0.13f, -21.85f), 1.15f, 0.35f, crowdPriority = 2)
-        walker(9, Vector3(40f, 0.13f, 38.15f), Vector3(-40f, 0.13f, 38.15f), 1.05f, 0.6f, crowdPriority = 2)
-        walker(10, Vector3(41.65f, 0.13f, -20f), Vector3(41.65f, 0.13f, 30f), 1.2f, 0.45f, crowdPriority = 2)
+        walker(8, Vector3(-44f, 0.13f, -21.4f), Vector3(44f, 0.13f, -21.4f), 1.15f, 0.35f, crowdPriority = 2)
+        walker(9, Vector3(40f, 0.13f, 37.7f), Vector3(-40f, 0.13f, 37.7f), 1.05f, 0.6f, crowdPriority = 2)
+        walker(10, Vector3(41.25f, 0.13f, -20f), Vector3(41.25f, 0.13f, 30f), 1.2f, 0.45f, crowdPriority = 2)
         walker(11, Vector3(-41.65f, 0.13f, 28f), Vector3(-41.65f, 0.13f, -18f), 0.95f, 0.2f, crowdPriority = 2)
         // Warga distrik baru v9: perumahan baru, pertokoan selatan,
         // taman kota, kawasan gudang barat/timur
-        walker(12, Vector3(-50f, 0.13f, -38.6f), Vector3(50f, 0.13f, -38.6f), 1.15f, 0.3f, crowdPriority = 1)
-        walker(13, Vector3(50f, 0.13f, -45.15f), Vector3(-50f, 0.13f, -45.15f), 1.05f, 0.65f, crowdPriority = 2)
-        walker(14, Vector3(-50f, 0.13f, 51.15f), Vector3(50f, 0.13f, 51.15f), 1.1f, 0.45f, crowdPriority = 1)
+        walker(12, Vector3(-50f, 0.13f, -38.35f), Vector3(50f, 0.13f, -38.35f), 1.15f, 0.3f, crowdPriority = 1)
+        walker(13, Vector3(50f, 0.13f, -44.7f), Vector3(-50f, 0.13f, -44.7f), 1.05f, 0.65f, crowdPriority = 2)
+        walker(14, Vector3(-50f, 0.13f, 50.7f), Vector3(50f, 0.13f, 50.7f), 1.1f, 0.45f, crowdPriority = 1)
         walker(15, Vector3(-28f, 0.14f, 44.0f), Vector3(28f, 0.14f, 44.0f), 0.9f, 0.2f, crowdPriority = 1)
-        walker(16, Vector3(-59.35f, 0.13f, -20f), Vector3(-59.35f, 0.13f, 30f), 1.2f, 0.5f, crowdPriority = 2)
-        walker(17, Vector3(59.35f, 0.13f, 30f), Vector3(59.35f, 0.13f, -20f), 1.0f, 0.35f, crowdPriority = 2)
+        walker(16, Vector3(-58.95f, 0.13f, -20f), Vector3(-58.95f, 0.13f, 30f), 1.2f, 0.5f, crowdPriority = 2)
+        walker(17, Vector3(58.95f, 0.13f, 30f), Vector3(58.95f, 0.13f, -20f), 1.0f, 0.35f, crowdPriority = 2)
     }
 
     // ------------------------------------------------------------------
@@ -1527,9 +1583,20 @@ class WorkshopWorld3D(
         else -> 0.25f
     }
 
-    fun updateVisualState(delta: Float, hourOfDay: Float, beaconColor: Color, readyForPickup: Boolean) {
+    /**
+     * @param orderedOrders order terdepan dulu (aktif + antrean) untuk
+     * aktor pelanggan v10; kosong = garasi kosong (preview/menu).
+     */
+    fun updateVisualState(
+        delta: Float, hourOfDay: Float, beaconColor: Color, readyForPickup: Boolean,
+        orderedOrders: List<CustomerOrder> = emptyList(),
+        activeOrder: CustomerOrder? = null,
+        advanceCustomers: Boolean = true
+    ) {
         val clamped = delta.coerceIn(0f, 0.05f)
         elapsed += clamped
+        // Aktor pelanggan: datang, kasir, duduk, servis, bayar, pergi.
+        customerActors.update(if (advanceCustomers) clamped else 0f, orderedOrders, activeOrder)
 
         // Pencahayaan siang/malam. Mode hemat (lightingQuality 0): ambient
         // dinaikkan menggantikan kontribusi directional yang dihapus dari
@@ -1570,7 +1637,15 @@ class WorkshopWorld3D(
         if (readyForPickup || beaconPendingDelta >= 0.1f) {
             beaconPendingDelta = 0f
             val pulseOffset = if (readyForPickup) abs(sin(beaconPulseTimer)) * 0.25f else 0f
-            statusBeacon?.place(0f, 2.15f + pulseOffset, -2.5f)
+            val frontAtBay = orderedOrders.firstOrNull()?.let {
+                customerActors.vehiclePosition(it.id)?.let { pos ->
+                    abs(pos.x) < 0.6f && abs(pos.z + 2.5f) < 0.6f
+                } ?: false
+            } ?: false
+            statusBeacon?.let { beacon ->
+                beacon.scaleFactor = if (frontAtBay) 1f else 0.001f
+                beacon.place(0f, 2.15f + pulseOffset, -2.5f)
+            }
         }
         if (beaconColor.r != beaconColorR || beaconColor.g != beaconColorG || beaconColor.b != beaconColorB) {
             beaconColorR = beaconColor.r; beaconColorG = beaconColor.g; beaconColorB = beaconColor.b
@@ -1715,9 +1790,20 @@ class WorkshopWorld3D(
         }
     }
 
-    fun setVehicleColor(color: Color) {
-        serviceCar.setBodyColor(color)
-    }
+    /** Warna kendaraan pelanggan kini dari order-nya sendiri (v10). */
+    fun setVehicleColor(color: Color) { /* tidak dipakai lagi */ }
+
+    /** Bubble ucapan pelanggan (kasir/duduk), untuk HUD GameScreen. */
+    fun customerBubble(order: CustomerOrder): String? = customerActors.bubbleText(order)
+
+    /** Posisi orang pelanggan (untuk proyeksi bubble ke layar). */
+    fun customerPersonPosition(orderId: Int): Vector3? =
+        customerActors.actorPosition(orderId)
+
+    val customerActorCount: Int get() = customerActors.actorCount
+
+    fun customerVehiclePosition(orderId: Int): Vector3? =
+        customerActors.vehiclePosition(orderId)
 
     fun render(modelBatch: ModelBatch, camera: Camera) {
         lastRenderStaticCalls = 0

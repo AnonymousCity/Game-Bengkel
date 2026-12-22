@@ -6,6 +6,8 @@ enum class InteractableKind {
     PARTS_RACK,
     COMPRESSOR,
     SHOP_CASHIER,
+    /** Meja kasir bengkel v10: pelanggan menjelaskan & membayar di sini. */
+    WORKSHOP_CASHIER,
     PAMAN,
     /** NPC quest fisik v9 (Pak Wijaya, Bu Ratna, Bara, Dito). */
     QUEST_NPC
@@ -42,6 +44,8 @@ enum class CityLocation(
     // ---- Distrik baru v9 ----
     PERUMAHAN_BARU("Perumahan Baru", -7.0f, -45.15f, -90f),
     PERTOKOAN_SELATAN("Pertokoan Selatan", 8.0f, 51.15f, 90f),
-    KAWASAN_GUDANG("Kawasan Gudang", -59.65f, -6.0f, 180f),
+    // Di tepi aspal depan loading dock gudang barat (dock x -60,5..-59,4);
+    // spawn lama -59,65 berada di dalam collider dock setinggi 0,6 m.
+    KAWASAN_GUDANG("Kawasan Gudang", -58.8f, -6.0f, 180f),
     TAMAN_KOTA("Taman Kota", 0f, 44.85f, -90f)
 }

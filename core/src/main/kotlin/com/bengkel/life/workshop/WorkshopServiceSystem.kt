@@ -79,6 +79,13 @@ class WorkshopServiceSystem(
     ) {
         queue.clear()
         queue.addAll(queuedOrders.take(maxQueueSize))
+        // Order aktif tidak boleh berstatus WAITING_IN_QUEUE (save korup/
+        // parsial): advanceWorkStep/completeAndCollectPayment/startNext
+        // semuanya menolaknya sehingga area servis soft-lock permanen.
+        // Anggap sedang dikerjakan; progresnya dipertahankan.
+        if (restoredActiveOrder?.status == ServiceTaskStatus.WAITING_IN_QUEUE) {
+            restoredActiveOrder.status = ServiceTaskStatus.IN_SERVICE
+        }
         activeOrder = restoredActiveOrder
         val maxId = (queue.map { it.id } + listOfNotNull(activeOrder?.id)).maxOrNull() ?: 0
         nextOrderId = maxOf(restoredNextOrderId, maxId + 1, 1)
@@ -366,7 +373,10 @@ class WorkshopServiceSystem(
         while (iterator.hasNext()) {
             val order = iterator.next()
             if (order.status == ServiceTaskStatus.WAITING_IN_QUEUE) {
-                order.patience = (order.patience - clamped * 1.2f).coerceAtLeast(0f)
+                // Duduk di ruang tunggu terasa lebih sabar daripada
+                // berdiri mengantre di luar.
+                val drain = if (order.phase == CustomerPhase.WAITING_SEATED) 0.45f else 1.2f
+                order.patience = (order.patience - clamped * drain).coerceAtLeast(0f)
                 if (order.patience <= 0f) {
                     progression.adjustReputation(-2)
                     lastStatusMessage = "${order.customerName} pergi karena terlalu lama menunggu (-2 Rep)."
@@ -391,13 +401,22 @@ class WorkshopServiceSystem(
 
         val current = activeOrder
         if (current != null && current.status == ServiceTaskStatus.IN_SERVICE) {
-            val employeeBoost = employees.getTotalEmployeeWorkSpeed()
-            val passiveRate = (0.35f + employeeBoost) * progression.getTotalSpeedMultiplier()
-            current.progressSeconds += clamped * passiveRate
+            // v10: pemain mengerjakan sendiri = progress jalan penuh
+            // sambil kontrolnya terkunci (lihat isPlayerLockedByService).
+            // Karyawan mengerjakan = progress jalan sendiri, pemain bebas.
+            val rate = if (current.servicedByEmployee) {
+                (0.55f + employees.getTotalEmployeeWorkSpeed()) *
+                    progression.getTotalSpeedMultiplier()
+            } else {
+                1.0f * progression.getTotalSpeedMultiplier()
+            }
+            current.progressSeconds += clamped * rate
             if (current.progressSeconds >= current.effectiveDurationSec) {
                 current.progressSeconds = current.effectiveDurationSec
                 current.status = ServiceTaskStatus.READY_FOR_PICKUP
-                lastStatusMessage = "${current.vehicleModel} (${current.customerName}) selesai diservis! Serahkan & terima pembayaran."
+                CustomerFlow.advanceTo(current, CustomerPhase.TO_CASHIER_PAY)
+                lastStatusMessage = "Servis ${current.vehicleModel} (${current.customerName}) selesai! " +
+                    "${current.customerName} menuju kasir untuk membayar."
                 saveCurrentProgress()
             }
         }
@@ -419,7 +438,8 @@ class WorkshopServiceSystem(
             paintColor = paint
         )
         queue.add(order)
-        lastStatusMessage = "Pelanggan baru: ${order.customerName} (${order.vehicleModel} - ${order.requestedService.displayName}, ${order.severity.label})."
+        lastStatusMessage = "${order.customerName} datang membawa ${order.vehicleModel} " +
+            "(${order.requestedService.displayName}, ${order.severity.label})."
         saveCurrentProgress()
         return order
     }
@@ -429,11 +449,24 @@ class WorkshopServiceSystem(
             lastStatusMessage = "Masih ada kendaraan yang sedang diproses di area servis."
             return false
         }
-        val nextOrder = queue.removeFirstOrNull()
+        val nextOrder = queue.firstOrNull()
         if (nextOrder == null) {
-            lastStatusMessage = "Tidak ada pelanggan dalam antrean saat ini."
+            lastStatusMessage = "Garasi masih kosong. Tunggu pelanggan datang membawa kendaraannya."
             return false
         }
+        if (nextOrder.phase != CustomerPhase.WAITING_SEATED) {
+            lastStatusMessage = when (nextOrder.phase) {
+                CustomerPhase.ARRIVING, CustomerPhase.EXITING_VEHICLE ->
+                    "${nextOrder.customerName} baru tiba, biar turun dari kendaraan dulu."
+                CustomerPhase.TO_CASHIER_EXPLAIN, CustomerPhase.AT_CASHIER_EXPLAIN ->
+                    "${nextOrder.customerName} sedang menjelaskan servisnya di kasir."
+                CustomerPhase.TO_SEAT ->
+                    "${nextOrder.customerName} menuju ruang tunggu, tunggu sampai duduk."
+                else -> "${nextOrder.customerName} belum siap diservis (${nextOrder.phase.label})."
+            }
+            return false
+        }
+        queue.removeAt(0)
         if (partsStock <= 0) {
             queue.add(0, nextOrder)
             lastStatusMessage = "Stok suku cadang habis! Interaksi dengan Rak Suku Cadang untuk restok."
@@ -443,8 +476,16 @@ class WorkshopServiceSystem(
         partsStock -= 1
         nextOrder.status = ServiceTaskStatus.IN_SERVICE
         nextOrder.progressSeconds = 0f
+        nextOrder.servicedByEmployee = employees.getHiredEmployees().isNotEmpty()
+        CustomerFlow.advanceTo(nextOrder, CustomerPhase.IN_SERVICE)
         activeOrder = nextOrder
-        lastStatusMessage = "Mulai ${nextOrder.requestedService.displayName} [${nextOrder.severity.label}] pada ${nextOrder.vehicleModel} milik ${nextOrder.customerName}."
+        lastStatusMessage = if (nextOrder.servicedByEmployee) {
+            "Karyawan mulai ${nextOrder.requestedService.displayName} pada ${nextOrder.vehicleModel} " +
+                "milik ${nextOrder.customerName}. Kamu bebas bergerak."
+        } else {
+            "Mulai ${nextOrder.requestedService.displayName} [${nextOrder.severity.label}] pada " +
+                "${nextOrder.vehicleModel} milik ${nextOrder.customerName}. Fokus bekerja dulu ya."
+        }
         saveCurrentProgress()
         return true
     }
@@ -462,7 +503,8 @@ class WorkshopServiceSystem(
         current.progressSeconds = (current.progressSeconds + boostedStep).coerceAtMost(current.effectiveDurationSec)
         if (current.progressSeconds >= current.effectiveDurationSec) {
             current.status = ServiceTaskStatus.READY_FOR_PICKUP
-            lastStatusMessage = "Servis ${current.vehicleModel} selesai! Tekan interaksi lagi untuk menyelesaikan pembayaran."
+            CustomerFlow.advanceTo(current, CustomerPhase.TO_CASHIER_PAY)
+            lastStatusMessage = "Servis ${current.vehicleModel} selesai! ${current.customerName} menuju kasir untuk membayar."
             saveCurrentProgress()
         } else {
             val pct = (current.progressRatio * 100f).toInt()
@@ -477,6 +519,10 @@ class WorkshopServiceSystem(
             lastStatusMessage = "Servis belum selesai (${(current.progressRatio * 100f).toInt()}%)."
             return false
         }
+        if (current.phase != CustomerPhase.AT_CASHIER_PAY) {
+            lastStatusMessage = "${current.customerName} belum sampai kasir untuk membayar."
+            return false
+        }
 
         val levelBonus = (progression.workshopLevel - 1) * 75
         val payout = current.totalPrice + levelBonus
@@ -487,6 +533,7 @@ class WorkshopServiceSystem(
         progression.adjustReputation(repGain)
         val leveledUp = progression.addXp(35)
 
+        CustomerFlow.advanceTo(current, CustomerPhase.TO_VEHICLE)
         activeOrder = null
         lastStatusMessage = if (leveledUp) {
             "Pembayaran +${fmtRp(payout)}! Level Mekanik $playerName naik ke Lv.${progression.mechanicLevel}!"
@@ -1050,6 +1097,20 @@ class WorkshopServiceSystem(
         }
         saveCurrentProgress()
     }
+
+    /**
+     * true selama pemain sendiri mengerjakan servis: joystick, kamera,
+     * dan tombol lain dikunci sampai servis selesai (v10). Servis oleh
+     * karyawan tidak mengunci pemain.
+     */
+    val isPlayerLockedByService: Boolean
+        get() = activeOrder?.let {
+            it.status == ServiceTaskStatus.IN_SERVICE && !it.servicedByEmployee
+        } ?: false
+
+    /** Order terdepan yang kendaraannya di area servis (aktif atau antrean pertama). */
+    val frontOrder: CustomerOrder?
+        get() = activeOrder ?: queue.firstOrNull()
 
     fun totalActiveOrders(): Int = queue.size + if (activeOrder != null) 1 else 0
 }

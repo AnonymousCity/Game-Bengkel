@@ -6,7 +6,9 @@ import com.badlogic.gdx.graphics.Color
 import com.bengkel.life.progress.WorkshopUpgradeType
 import com.bengkel.life.quest.QuestSystem
 import com.bengkel.life.story.StorySystem
+import com.bengkel.life.workshop.CustomerFlow
 import com.bengkel.life.workshop.CustomerOrder
+import com.bengkel.life.workshop.CustomerPhase
 import com.bengkel.life.workshop.DamageSeverity
 import com.bengkel.life.workshop.ServiceTaskStatus
 import com.bengkel.life.workshop.ServiceType
@@ -63,7 +65,7 @@ class SaveLoadSystem(
     private val prefsName: String = "bengkel_life_simulator_save_v1"
 ) {
     companion object {
-        const val CURRENT_SAVE_VERSION = 9
+        const val CURRENT_SAVE_VERSION = 10
     }
 
     /** Posisi pemain dari load terakhir (SPAWN untuk save lama tanpa posisi). */
@@ -80,6 +82,15 @@ class SaveLoadSystem(
 
     fun hasSavedGame(): Boolean =
         try { prefs().getBoolean("has_save", false) } catch (t: Throwable) { false }
+
+    /** Label save tersimpan untuk konfirmasi GAME BARU, mis. "Asep - Hari 2". */
+    fun savedGameLabel(): String? {
+        if (!hasSavedGame()) return null
+        val p = try { prefs() } catch (t: Throwable) { return null }
+        val name = safeString(p, "player_name", "Raka").ifBlank { "Raka" }
+        val day = safeInt(p, "day", 1).coerceAtLeast(1)
+        return "$name - Hari $day"
+    }
 
     fun saveGame(
         serviceSystem: WorkshopServiceSystem,
@@ -106,6 +117,8 @@ class SaveLoadSystem(
             p.putInteger("unpaid_bills", serviceSystem.economy.unpaidBills)
             p.putInteger("parts_stock", serviceSystem.partsStock)
             p.putInteger("completed_jobs", serviceSystem.completedJobsCount)
+            p.putInteger("today_revenue", serviceSystem.economy.todayRevenue)
+            p.putInteger("today_parts_expense", serviceSystem.economy.todayPartsExpense)
             p.putInteger("total_debt_paid", serviceSystem.totalDebtPaid)
 
             // Posisi pemain (tervalidasi terhadap batas map)
@@ -225,6 +238,13 @@ class SaveLoadSystem(
                 lastWeeklyRentDayVal = safeInt(p, "last_weekly_rent_day", 0).coerceIn(0, 100_000),
                 lastMonthlyRentDayVal = safeInt(p, "last_monthly_rent_day", 0).coerceIn(0, 100_000)
             )
+            // Counter rekap harian ikut dipulihkan supaya rekap tengah
+            // malam tetap benar setelah save/load di hari yang sama
+            // (save lama tanpa kunci ini mulai dari 0 seperti sebelumnya).
+            serviceSystem.economy.restoreDailyCounters(
+                safeInt(p, "today_revenue", 0).coerceIn(0, 100_000_000),
+                safeInt(p, "today_parts_expense", 0).coerceIn(0, 100_000_000)
+            )
         }
 
         runCatching {
@@ -315,6 +335,10 @@ class SaveLoadSystem(
             val maxId = (queued.map { it.id } + listOfNotNull(active?.id)).maxOrNull() ?: 0
             val nextId = maxOf(safeInt(p, "next_order_id", maxId + 1), maxId + 1, 1)
                 .coerceAtMost(1_000_000)
+            // Fase fisik pelanggan dipulihkan ke titik aman (v10):
+            // aktor dibangun ulang dari fase ini, tidak soft-lock.
+            active?.let { it.phase = CustomerFlow.restoredPhase(it, isActive = true) }
+            queued.forEach { it.phase = CustomerFlow.restoredPhase(it, isActive = false) }
             serviceSystem.restoreOrders(queued, active, nextId)
         }
 
@@ -395,7 +419,8 @@ class SaveLoadSystem(
 
     // ------------------------------------------------------------------
     // Serialisasi order pelanggan (CSV aman, parse defensif)
-    // id,nama,tipe,model,servis,severity,status,progress,patience,r,g,b,a
+    // id,nama,tipe,model,servis,severity,status,progress,patience,r,g,b,a,
+    // fase,karyawan (v10; save lama tanpa dua field terakhir tetap terbaca)
     // ------------------------------------------------------------------
 
     private fun encodeOrder(order: CustomerOrder): String {
@@ -411,7 +436,9 @@ class SaveLoadSystem(
             order.status.name,
             order.progressSeconds.toString(),
             order.patience.toString(),
-            c.r.toString(), c.g.toString(), c.b.toString(), c.a.toString()
+            c.r.toString(), c.g.toString(), c.b.toString(), c.a.toString(),
+            order.phase.name,
+            if (order.servicedByEmployee) "1" else "0"
         ).joinToString(",")
     }
 
@@ -445,7 +472,10 @@ class SaveLoadSystem(
                 paintColor = Color(channel(9, 0.82f), channel(10, 0.24f), channel(11, 0.20f), channel(12, 1f)),
                 status = status,
                 progressSeconds = progress.coerceIn(0f, service.workDurationSec * 3f),
-                patience = patience.coerceIn(0f, 100f)
+                patience = patience.coerceIn(0f, 100f),
+                phase = CustomerPhase.entries.find { it.name == f.getOrNull(13)?.trim() }
+                    ?: CustomerPhase.ARRIVING,
+                servicedByEmployee = f.getOrNull(14)?.trim() == "1"
             )
         } catch (t: Throwable) {
             null

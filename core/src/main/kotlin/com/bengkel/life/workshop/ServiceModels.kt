@@ -35,6 +35,39 @@ enum class ServiceTaskStatus {
     READY_FOR_PICKUP
 }
 
+/**
+ * Fase fisik pelanggan di dunia (v10): datang membawa kendaraan, keluar,
+ * ke kasir menjelaskan servis, duduk menunggu, servis berjalan, kembali
+ * ke kasir membayar, lalu pergi. Urutan ini yang menggerakkan aktor NPC
+ * di WorkshopWorld3D; transisi sahnya divalidasi [CustomerFlow].
+ */
+enum class CustomerPhase(val label: String) {
+    ARRIVING("datang"),
+    EXITING_VEHICLE("turun dari kendaraan"),
+    TO_CASHIER_EXPLAIN("ke kasir"),
+    AT_CASHIER_EXPLAIN("menjelaskan servis"),
+    TO_SEAT("ke ruang tunggu"),
+    WAITING_SEATED("duduk menunggu"),
+    IN_SERVICE("servis berjalan"),
+    TO_CASHIER_PAY("ke kasir membayar"),
+    AT_CASHIER_PAY("membayar di kasir"),
+    TO_VEHICLE("kembali ke kendaraan"),
+    ENTERING_VEHICLE("masuk kendaraan"),
+    LEAVING("pergi"),
+    DONE("selesai")
+}
+
+/** Keluhan pelanggan per jenis servis, diucapkan di kasir (bubble). */
+fun serviceComplaint(service: ServiceType): String = when (service) {
+    ServiceType.GANTI_OLI -> "Olinya sudah hitam dan mesin terasa berat, tolong ganti oli ya."
+    ServiceType.GANTI_BAN -> "Bannya sudah botak dan sering kempes, tolong ganti ban ya."
+    ServiceType.PERBAIKI_MESIN -> "Mesinnya bunyi kasar dan tenaganya hilang, tolong diperiksa ya."
+    ServiceType.PERBAIKI_REM -> "Remnya blong dan bunyi berdecit, tolong perbaiki remnya ya."
+    ServiceType.GANTI_AKI -> "Starter-nya lemah, akinya sudah soak. Tolong ganti aki ya."
+    ServiceType.CUCI_KENDARAAN -> "Kendaraannya kotor sekali habis perjalanan jauh, tolong dicuci ya."
+    ServiceType.CAT_ULANG -> "Catnya kusam dan banyak goresan, saya mau cat ulang ya."
+}
+
 data class CustomerOrder(
     val id: Int,
     val customerName: String,
@@ -45,14 +78,32 @@ data class CustomerOrder(
     val paintColor: Color,
     var status: ServiceTaskStatus = ServiceTaskStatus.WAITING_IN_QUEUE,
     var progressSeconds: Float = 0f,
-    var patience: Float = 100f
+    var patience: Float = 100f,
+    /** Fase fisik pelanggan (v10); order baru mulai dari ARRIVING. */
+    var phase: CustomerPhase = CustomerPhase.ARRIVING,
+    /** true bila servis dikerjakan karyawan (pemain tidak terkunci). */
+    var servicedByEmployee: Boolean = false
 ) {
+    /**
+     * Durasi kerja efektif. v10 dikali 1,8 dari v9 supaya progress bar,
+     * animasi lift/alat, dan pelanggan duduk menunggu terbaca jelas
+     * (sekitar 5-12 detik), bukan selesai sekejap.
+     */
     val effectiveDurationSec: Float
-        get() = (requestedService.workDurationSec * severity.timeMultiplier).coerceAtLeast(1.0f)
+        get() = (requestedService.workDurationSec * severity.timeMultiplier * 1.8f)
+            .coerceAtLeast(2.0f)
+
+    /** Sudah menjelaskan servis di kasir (siap diservis setelah duduk). */
+    val hasExplained: Boolean
+        get() = phase.ordinal >= CustomerPhase.TO_SEAT.ordinal
 
     val totalPrice: Int
         get() = ((requestedService.baseFee * severity.feeMultiplier).toInt()) + requestedService.partCost
 
     val progressRatio: Float
         get() = (progressSeconds / effectiveDurationSec).coerceIn(0f, 1f)
+
+    /** Sisa waktu servis (detik) untuk progress bar v10. */
+    val remainingServiceSec: Float
+        get() = (effectiveDurationSec - progressSeconds).coerceAtLeast(0f)
 }

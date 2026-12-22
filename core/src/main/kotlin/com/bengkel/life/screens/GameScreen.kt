@@ -55,6 +55,7 @@ import com.bengkel.life.ui.fmtRp
 import com.bengkel.life.world.CityLocation
 import com.bengkel.life.world.InteractableKind
 import com.bengkel.life.world.WorkshopWorld3D
+import com.bengkel.life.workshop.CustomerPhase
 import com.bengkel.life.workshop.ServiceTaskStatus
 import com.bengkel.life.workshop.BANK_STEP
 import com.bengkel.life.workshop.DEBT_STEP
@@ -402,6 +403,17 @@ class GameScreen(
     private val objectiveUrgentStyle = Label.LabelStyle(objectiveFont, Color(1f, 0.60f, 0.50f, 1f))
     private val phoneIconLabelStyle = Label.LabelStyle(objectiveFont, Color.WHITE)
     private val phoneIconBadgeStyle = Label.LabelStyle(objectiveFont, Color(1f, 0.65f, 0.45f, 1f))
+    // Progress bar servis + bubble pelanggan (v10).
+    private val serviceProgressPanel = Table()
+    private val serviceProgressTitle = Label("", compactWhiteStyle)
+    private val serviceProgressDetail = Label("", compactYellowStyle)
+    private lateinit var serviceProgressFill: Image
+    private val bubblePanel = Table()
+    private val bubbleLabel = Label("", notifTextStyle).apply { setWrap(true) }
+    private val lockableButtons = mutableListOf<Actor>()
+    private var wasPlayerLocked = false
+    private val bubbleWorldPos = Vector3()
+    private val bubbleStagePos = Vector2()
     private val fpsPanel = Table()
     private val fpsLabel = Label("", compactWhiteStyle).apply { setAlignment(Align.center) }
     private val dialogueOverlay: Table
@@ -466,6 +478,13 @@ class GameScreen(
     private var isPaused = false
     private var isDialogueOpen = false
     private var selectedSlot: Int = -1
+    /**
+     * Feedback aksi terakhir di panel toko/tas/kelola (audit v9.1).
+     * Toast HUD ditekan selama overlay terbuka, jadi hasil aksi
+     * (termasuk gagal: tas penuh, kas kurang) ditampilkan sebagai
+     * baris status di dalam panelnya; dikosongkan tiap panel dibuka.
+     */
+    private var panelStatusMessage: String = ""
     private var currentLocation: CityLocation = CityLocation.BENGKEL_UTAMA
     private var hudRefreshTimer = 0f
     private var lastWorkshopOpen: Boolean? = null
@@ -543,11 +562,16 @@ class GameScreen(
                 })
             }
 
-        val phoneButton = hudButton("HP", styleOrange) { if (!isPaused) togglePhone() }
-        val tasButton = hudButton("TAS", styleBlue) { if (!isPaused) toggleInventory() }
-        val manageButton = hudButton("KELOLA", styleBlue) { if (!isPaused) toggleManagementPanel() }
-        val pauseButton = hudButton("PAUSE", styleDark) { togglePause(true) }
-        openCloseButton = hudButton("BUKA BENGKEL", styleGreen) { toggleWorkshopOpen() }
+        // Tombol HUD tidak boleh bekerja selama overlay terbuka (audit
+        // v9.1): area gelap overlay memblokir sentuh, guard ini
+        // pertahanan kedua. PAUSE tetap bisa saat terkunci servis
+        // (anyOverlayOpen false) supaya tidak soft-lock.
+        val phoneButton = hudButton("HP", styleOrange) { if (!anyOverlayOpen) togglePhone() }
+        val tasButton = hudButton("TAS", styleBlue) { if (!anyOverlayOpen) toggleInventory() }
+        val manageButton = hudButton("KELOLA", styleBlue) { if (!anyOverlayOpen) toggleManagementPanel() }
+        lockableButtons.addAll(listOf(phoneButton, tasButton, manageButton))
+        val pauseButton = hudButton("PAUSE", styleDark) { if (!anyOverlayOpen) togglePause(true) }
+        openCloseButton = hudButton("BUKA BENGKEL", styleGreen) { if (!anyOverlayOpen) toggleWorkshopOpen() }
 
         interactButton = TextButton(
             "AKSI",
@@ -572,6 +596,7 @@ class GameScreen(
         ).apply {
             addListener(object : InputListener() {
                 override fun touchDown(event: InputEvent?, x: Float, y: Float, pointer: Int, button: Int): Boolean {
+                    if (anyOverlayOpen) return false
                     playerController.sprintHeld = true
                     return true
                 }
@@ -639,6 +664,43 @@ class GameScreen(
         }
         hudStage.addActor(fpsPanel)
 
+        // ---- Progress bar servis (v10): bawah-tengah, di atas kontrol ----
+        serviceProgressFill = Image(
+            roundedDrawable(Color(0.10f, 0.78f, 0.62f, 1f), 10)
+        ).apply { setOrigin(0f, 0f) }
+        serviceProgressPanel.apply {
+            touchable = Touchable.disabled
+            setFillParent(true)
+            align(Align.bottom)
+            padBottom(148f)
+            val card = Table().apply {
+                touchable = Touchable.disabled
+                background = infoCardDrawable
+                pad(10f, 16f, 12f, 16f)
+                add(serviceProgressTitle).width(500f).left().row()
+                val barBg = Table().apply {
+                    background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.95f), 10)
+                    pad(3f)
+                    add(serviceProgressFill).width(488f).height(18f).left()
+                }
+                add(barBg).width(500f).padTop(7f).row()
+                add(serviceProgressDetail).width(500f).left().padTop(6f).row()
+            }
+            add(shadowWrap(card)).bottom()
+            isVisible = false
+        }
+        hudStage.addActor(serviceProgressPanel)
+
+        // ---- Bubble ucapan pelanggan (v10), diproyeksikan ke kepalanya ----
+        bubblePanel.apply {
+            touchable = Touchable.disabled
+            background = roundedDrawable(Color(0.97f, 0.98f, 0.99f, 0.96f), 16)
+            pad(9f, 13f, 10f, 13f)
+            add(bubbleLabel).width(400f).left()
+            isVisible = false
+        }
+        hudStage.addActor(bubblePanel)
+
         managementOverlay = buildManagementOverlay().apply { isVisible = false }
         hudStage.addActor(managementOverlay)
         phoneOverlay = buildPhoneOverlay().apply { isVisible = false }
@@ -688,7 +750,7 @@ class GameScreen(
 
         val lookProcessor = object : InputAdapter() {
             override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-                if (anyOverlayOpen) return false
+                if (anyOverlayOpen || serviceSystem.isPlayerLockedByService) return false
                 val stageCoords = hudStage.screenToStageCoordinates(Vector2(screenX.toFloat(), screenY.toFloat()))
                 var hit: Actor? = hudStage.hit(stageCoords.x, stageCoords.y, true)
                 var uiConsumed = false
@@ -701,7 +763,7 @@ class GameScreen(
             }
 
             override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean {
-                if (anyOverlayOpen) {
+                if (anyOverlayOpen || serviceSystem.isPlayerLockedByService) {
                     playerController.releaseTouchLook(pointer)
                     return false
                 }
@@ -728,15 +790,17 @@ class GameScreen(
                         }
                         return true
                     }
-                    !isPaused && keycode == Input.Keys.H -> { togglePhone(); return true }
-                    !isPaused && (keycode == Input.Keys.I || keycode == Input.Keys.B) -> { toggleInventory(); return true }
-                    !isPaused && (keycode == Input.Keys.TAB || keycode == Input.Keys.M) -> { toggleManagementPanel(); return true }
-                    !anyOverlayOpen && keycode == Input.Keys.F -> { toggleWorkshopOpen(); return true }
+                    !anyOverlayOpen && keycode == Input.Keys.H -> { togglePhone(); return true }
+                    !anyOverlayOpen && (keycode == Input.Keys.I || keycode == Input.Keys.B) -> { toggleInventory(); return true }
+                    !anyOverlayOpen && (keycode == Input.Keys.TAB || keycode == Input.Keys.M) -> { toggleManagementPanel(); return true }
+                    !anyOverlayOpen && !serviceSystem.isPlayerLockedByService &&
+                        keycode == Input.Keys.F -> { toggleWorkshopOpen(); return true }
                     isDialogueOpen && (keycode == Input.Keys.E || keycode == Input.Keys.SPACE ||
                         keycode == Input.Keys.ENTER) -> {
                         advanceDialogue(); return true
                     }
-                    !anyOverlayOpen && (keycode == Input.Keys.E || keycode == Input.Keys.SPACE) -> {
+                    !anyOverlayOpen && !serviceSystem.isPlayerLockedByService &&
+                        (keycode == Input.Keys.E || keycode == Input.Keys.SPACE) -> {
                         triggerInteraction(); return true
                     }
                 }
@@ -945,6 +1009,7 @@ class GameScreen(
         // bawah, jadi kartu tengah akan tertutup saat mengetik nama.
         return Table().apply {
             setFillParent(true)
+            touchable = Touchable.enabled
             background = dimDrawable
             padTop(28f)
             align(Align.top)
@@ -979,6 +1044,10 @@ class GameScreen(
     }
 
     private fun toggleWorkshopOpen() {
+        if (serviceSystem.isPlayerLockedByService) {
+            showToast("Selesaikan servis dulu sebelum mengubah status bengkel.")
+            return
+        }
         serviceSystem.setWorkshopOpen(!serviceSystem.isWorkshopOpen)
         world3D.setWorkshopOpenVisual(serviceSystem.isWorkshopOpen)
         showToast(serviceSystem.lastStatusMessage)
@@ -987,6 +1056,7 @@ class GameScreen(
     }
 
     private fun triggerInteraction() {
+        if (serviceSystem.isPlayerLockedByService) return
         val focused = interactionSystem.focusedTarget
         if (focused?.kind == InteractableKind.PAMAN && !serviceSystem.introDone) {
             showDialogue()
@@ -1116,7 +1186,7 @@ class GameScreen(
         closeAllOverlays()
         isManagementOpen = open
         managementOverlay.isVisible = open
-        if (open) rebuildManagementContent()
+        if (open) { panelStatusMessage = ""; rebuildManagementContent() }
     }
 
     private fun togglePhone(forceOpen: Boolean? = null) {
@@ -1136,7 +1206,7 @@ class GameScreen(
         closeAllOverlays()
         isInventoryOpen = open
         inventoryOverlay.isVisible = open
-        if (open) rebuildInventoryContent()
+        if (open) { panelStatusMessage = ""; rebuildInventoryContent() }
     }
 
     private fun toggleShop(forceOpen: Boolean? = null) {
@@ -1144,7 +1214,7 @@ class GameScreen(
         closeAllOverlays()
         isShopOpen = open
         shopOverlay.isVisible = open
-        if (open) rebuildShopContent()
+        if (open) { panelStatusMessage = ""; rebuildShopContent() }
     }
 
     // ------------------------------------------------------------------
@@ -1163,6 +1233,7 @@ class GameScreen(
         card.add(bottom).fillX().row()
         val container = Table().apply {
             setFillParent(true)
+            touchable = Touchable.enabled
             padBottom(30f)
             background = dimSoftDrawable
             add(shadowWrap(card)).bottom()
@@ -1302,6 +1373,48 @@ class GameScreen(
         currentTab = ManagementTab.valueOf(tabName)
         toggleManagementPanel(true)
     }
+    /** Preview v10: pelanggan menjelaskan servis di kasir (bubble). */
+    fun cashierExplainPreview() {
+        closeAllOverlays()
+        finishIntroPreview()
+        if (!serviceSystem.isWorkshopOpen) serviceSystem.setWorkshopOpen(true)
+        serviceSystem.restoreOrders(emptyList(), null, 1000)
+        serviceSystem.queue.add(
+            com.bengkel.life.workshop.CustomerOrder(
+                id = 901, customerName = "Sari",
+                vehicleType = com.bengkel.life.workshop.VehicleType.MOBIL,
+                vehicleModel = "Mobil City Hatchback",
+                requestedService = com.bengkel.life.workshop.ServiceType.PERBAIKI_REM,
+                severity = com.bengkel.life.workshop.DamageSeverity.SEDANG,
+                paintColor = Color(0.75f, 0.20f, 0.18f, 1f),
+                phase = CustomerPhase.AT_CASHIER_EXPLAIN
+            )
+        )
+        playerController.teleportTo(5.6f, 4.6f, 28f)
+        refreshHudText()
+    }
+
+    /** Preview v10: progress bar + animasi servis, pemain terkunci. */
+    fun serviceProgressPreview() {
+        closeAllOverlays()
+        finishIntroPreview()
+        if (!serviceSystem.isWorkshopOpen) serviceSystem.setWorkshopOpen(true)
+        serviceSystem.queue.clear()
+        val order = com.bengkel.life.workshop.CustomerOrder(
+            id = 902, customerName = "Sari",
+            vehicleType = com.bengkel.life.workshop.VehicleType.MOBIL,
+            vehicleModel = "Mobil City Hatchback",
+            requestedService = com.bengkel.life.workshop.ServiceType.PERBAIKI_MESIN,
+            severity = com.bengkel.life.workshop.DamageSeverity.SEDANG,
+            paintColor = Color(0.75f, 0.20f, 0.18f, 1f),
+            status = ServiceTaskStatus.IN_SERVICE,
+            phase = CustomerPhase.IN_SERVICE
+        )
+        order.progressSeconds = order.effectiveDurationSec * 0.55f
+        serviceSystem.restoreOrders(emptyList(), order, 1000)
+        refreshHudText()
+    }
+
     /** Uji layout: nama terpanjang + kas sangat besar (preview saja). */
     fun stressUiPreview() {
         serviceSystem.economy.recordServiceIncome(123_456_789)
@@ -1360,10 +1473,25 @@ class GameScreen(
         }
 
     /** Garis pemisah tipis gradasi oranye->teal. */
+    /** Baris status hasil aksi panel; null bila belum ada aksi. */
+    private fun panelStatusRow(width: Float): Table? {
+        if (panelStatusMessage.isBlank()) return null
+        return Table().apply {
+            background = themeCardAlt
+            pad(8f, 12f, 8f, 12f)
+            add(Label(panelStatusMessage, toastStyle).apply { setWrap(true) })
+                .width(width - 24f).left()
+        }
+    }
+
+    /** Garis pemisah tipis gradasi oranye->teal. */
     private fun divider(): Table = Table().apply { background = dividerDrawable }
 
     private fun dimContainer(card: Table): Table = Table().apply {
         setFillParent(true)
+        // Default Table = childrenOnly: area gelap di luar kartu tembus
+        // sentuh ke HUD di bawahnya. enabled = overlay memblokir sentuh.
+        touchable = Touchable.enabled
         background = dimDrawable
         add(shadowWrap(card))
     }
@@ -1714,6 +1842,7 @@ class GameScreen(
         frame.add(screen)
         val container = Table().apply {
             setFillParent(true)
+            touchable = Touchable.enabled
             background = dimDrawable
             add(shadowWrap(frame)).height(624f)
         }
@@ -2033,6 +2162,9 @@ class GameScreen(
             )
         )
         inventoryContentTable.add(slotRow).left().padBottom(10f).row()
+        panelStatusRow(556f)?.let {
+            inventoryContentTable.add(it).width(556f).left().padBottom(10f).row()
+        }
 
         val grid = Table()
         for (i in 0 until inv.capacity) {
@@ -2064,14 +2196,14 @@ class GameScreen(
         actions.add(actionButton("PAKAI DI BENGKEL", styleGreen) {
             if (selectedSlot >= 0) {
                 serviceSystem.useInventoryItem(selectedSlot)
-                showToast(serviceSystem.lastStatusMessage)
+                panelStatusMessage = serviceSystem.lastStatusMessage
                 rebuildInventoryContent(); refreshHudText()
             }
         }).size(262f, 50f).padRight(10f)
         actions.add(actionButton("JUAL KE TOKO", styleOrange) {
             if (selectedSlot >= 0) {
                 serviceSystem.sellInventoryItem(selectedSlot)
-                showToast(serviceSystem.lastStatusMessage)
+                panelStatusMessage = serviceSystem.lastStatusMessage
                 rebuildInventoryContent(); refreshHudText()
             }
         }).size(262f, 50f)
@@ -2106,13 +2238,16 @@ class GameScreen(
         chipRow.add(infoChip("Tas ${inv.usedSlots}/${inv.capacity} slot")).padRight(8f)
         chipRow.add(infoChip("Stok cadang ${serviceSystem.partsStock}", chipDark))
         shopContentTable.add(chipRow).left().padBottom(10f).row()
+        panelStatusRow(680f)?.let {
+            shopContentTable.add(it).width(680f).left().padBottom(10f).row()
+        }
 
         val upgradeText = inv.nextCapacity?.let {
             "UPGRADE TAS: ${inv.capacity} → $it SLOT (${fmtRp(inv.nextUpgradeCost ?: 0)})"
         } ?: "TAS SUDAH MAKSIMUM (${inv.capacity} SLOT)"
         shopContentTable.add(actionButton(upgradeText, styleOrange) {
             serviceSystem.upgradeInventory()
-            showToast(serviceSystem.lastStatusMessage)
+            panelStatusMessage = serviceSystem.lastStatusMessage
             rebuildShopContent(); refreshHudText()
         }).width(680f).height(50f).padBottom(12f).row()
 
@@ -2127,7 +2262,7 @@ class GameScreen(
             ).width(208f).left()
             cell.add(actionButton("BELI", styleGreen) {
                 serviceSystem.buyShopItem(item)
-                showToast(serviceSystem.lastStatusMessage)
+                panelStatusMessage = serviceSystem.lastStatusMessage
                 rebuildShopContent(); refreshHudText()
             }).size(102f, 48f)
             grid.add(cell).pad(2f, 1f, 6f, 1f)
@@ -2147,6 +2282,7 @@ class GameScreen(
     private fun buildManagementOverlay(): Table {
         val container = Table().apply {
             setFillParent(true)
+            touchable = Touchable.enabled
             pad(34f, 52f, 34f, 52f)
             background = dimDrawable
         }
@@ -2195,7 +2331,7 @@ class GameScreen(
 
     private fun manageAction(action: () -> Unit) {
         action()
-        showToast(serviceSystem.lastStatusMessage)
+        panelStatusMessage = serviceSystem.lastStatusMessage
         rebuildManagementContent()
         refreshHudText()
     }
@@ -2203,6 +2339,9 @@ class GameScreen(
     private fun rebuildManagementContent() {
         rebuildManagementTabs()
         managementContentTable.clearChildren()
+        panelStatusRow(1040f)?.let {
+            managementContentTable.add(it).width(1040f).left().padBottom(10f).row()
+        }
         when (currentTab) {
             ManagementTab.WORLD_MAP -> {
                 managementContentTable.add(
@@ -2440,18 +2579,23 @@ class GameScreen(
         }
 
         val active = serviceSystem.activeOrder
+        val front = serviceSystem.frontOrder
         jobLabel.setTextIfChanged(
-            if (active == null) {
-                if (open) "Area servis kosong. Dekati kendaraan, tekan AKSI."
-                else "Belum ada pelanggan. Buka bengkel dulu."
-            } else {
-                val pct = (active.progressRatio * 100f).toInt()
-                val statusText = when (active.status) {
-                    ServiceTaskStatus.WAITING_IN_QUEUE -> "menunggu"
-                    ServiceTaskStatus.IN_SERVICE -> "dikerjakan $pct%"
-                    ServiceTaskStatus.READY_FOR_PICKUP -> "siap bayar +${fmtRp(active.totalPrice)}"
+            when {
+                active != null -> {
+                    val pct = (active.progressRatio * 100f).toInt()
+                    val statusText = when (active.status) {
+                        ServiceTaskStatus.WAITING_IN_QUEUE -> active.phase.label
+                        ServiceTaskStatus.IN_SERVICE -> "dikerjakan $pct%"
+                        ServiceTaskStatus.READY_FOR_PICKUP ->
+                            "ke kasir bayar +${fmtRp(active.totalPrice)}"
+                    }
+                    "Servis: ${active.vehicleModel} — ${active.requestedService.displayName} (${active.severity.label}), $statusText"
                 }
-                "Servis: ${active.vehicleModel} — ${active.requestedService.displayName} (${active.severity.label}), $statusText"
+                front != null ->
+                    "${front.customerName} ${front.phase.label}: ${front.vehicleModel}, minta ${front.requestedService.displayName}."
+                open -> "Garasi kosong. Tunggu pelanggan datang membawa kendaraannya."
+                else -> "Belum ada pelanggan. Buka bengkel dulu."
             }
         )
 
@@ -2460,12 +2604,19 @@ class GameScreen(
             val actionHint = when (focused.kind) {
                 InteractableKind.SERVICE_VEHICLE -> when (active?.status) {
                     null -> "Mulai Servis"
-                    ServiceTaskStatus.IN_SERVICE -> "Kerjakan"
-                    ServiceTaskStatus.READY_FOR_PICKUP -> "Terima Bayaran"
+                    ServiceTaskStatus.IN_SERVICE -> "Sedang Servis"
+                    ServiceTaskStatus.READY_FOR_PICKUP -> "Bayar di Kasir"
                     else -> "Interaksi"
                 }
-                InteractableKind.WORKBENCH, InteractableKind.COMPRESSOR -> "Percepat Servis"
-                InteractableKind.PARTS_RACK -> "Restok Suku Cadang"
+                InteractableKind.WORKSHOP_CASHIER -> when {
+                    active?.status == ServiceTaskStatus.READY_FOR_PICKUP -> "Terima Bayaran"
+                    serviceSystem.frontOrder?.phase == CustomerPhase.WAITING_SEATED &&
+                        active == null -> "Mulai Servis"
+                    else -> "Kasir Bengkel"
+                }
+                InteractableKind.WORKBENCH, InteractableKind.COMPRESSOR -> "Info Servis"
+                InteractableKind.PARTS_RACK ->
+                    "Restok +5 Suku Cadang (${fmtRp(serviceSystem.priceWithMarket(600))})"
                 InteractableKind.SHOP_CASHIER -> "Belanja / Upgrade Tas"
                 InteractableKind.PAMAN -> "BICARA"
                 InteractableKind.QUEST_NPC -> "BICARA"
@@ -2474,6 +2625,88 @@ class GameScreen(
         } else {
             targetPromptLabel.setTextIfChanged(if (anyOverlayOpen) "" else "+")
         }
+    }
+
+    /**
+     * Progress bar servis + bubble pelanggan + kunci tombol (v10),
+     * diperbarui tiap frame tanpa alokasi style/tekstur baru.
+     */
+    private fun updateServiceHud() {
+        val active = serviceSystem.activeOrder
+        val inService = active != null &&
+            active.status == ServiceTaskStatus.IN_SERVICE
+        serviceProgressPanel.isVisible = inService && !anyOverlayOpen
+        if (inService && active != null) {
+            val pct = (active.progressRatio * 100f).toInt().coerceIn(0, 100)
+            val remaining = active.remainingServiceSec
+            serviceProgressTitle.setTextIfChanged(
+                "SERVIS ${active.requestedService.displayName.uppercase()} — " +
+                    "${active.vehicleModel} (${active.customerName})"
+            )
+            serviceProgressDetail.setTextIfChanged(
+                if (active.servicedByEmployee) {
+                    "$pct% • sisa ${"%.0f".format(remaining)} detik • karyawan mengerjakan, kamu bebas bergerak"
+                } else {
+                    "$pct% • sisa ${"%.0f".format(remaining)} detik • kamu sedang bekerja — kontrol terkunci"
+                }
+            )
+            serviceProgressFill.scaleX = active.progressRatio.coerceIn(0.02f, 1f)
+        }
+
+        // Kunci tombol selama pemain mengerjakan servis (PAUSE tetap bisa,
+        // supaya tidak soft-lock: simpan/pengaturan tetap terjangkau).
+        val locked = serviceSystem.isPlayerLockedByService
+        val touchable = if (locked) Touchable.disabled else Touchable.enabled
+        touchpad.touchable = touchable
+        interactButton.touchable = touchable
+        sprintButton.touchable = touchable
+        openCloseButton.touchable = touchable
+        lockableButtons.forEach { it.touchable = touchable }
+        val alpha = if (locked) 0.45f else 1f
+        touchpad.color.a = alpha
+        interactButton.color.a = alpha
+        sprintButton.color.a = alpha
+
+        // Bubble ucapan pelanggan terdepan (jelaskan di kasir / bayar /
+        // menunggu), diproyeksikan dari kepala NPC ke layar.
+        val speaker = serviceSystem.frontOrder
+        val bubble = if (speaker != null && !anyOverlayOpen) {
+            world3D.customerBubble(speaker)
+        } else null
+        val headPos = speaker?.let { world3D.customerPersonPosition(it.id) }
+        if (bubble == null || headPos == null) {
+            bubblePanel.isVisible = false
+            return
+        }
+        bubbleWorldPos.set(headPos.x, headPos.y + 2.05f, headPos.z)
+        val toHead = Vector3(bubbleWorldPos).sub(camera.position)
+        if (toHead.dot(camera.direction) <= 0.5f ||
+            camera.position.dst(bubbleWorldPos) > 26f
+        ) {
+            bubblePanel.isVisible = false
+            return
+        }
+        camera.project(
+            bubbleWorldPos, 0f, 0f,
+            Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat()
+        )
+        // camera.project: y ke atas dari bawah layar, sama seperti
+        // koordinat stage; skala langsung ke ukuran dunia stage.
+        bubbleStagePos.set(
+            bubbleWorldPos.x / Gdx.graphics.width * hudStage.viewport.worldWidth,
+            bubbleWorldPos.y / Gdx.graphics.height * hudStage.viewport.worldHeight
+        )
+        bubbleLabel.setTextIfChanged(bubble)
+        bubblePanel.pack()
+        val stageW = hudStage.viewport.worldWidth
+        val stageH = hudStage.viewport.worldHeight
+        bubblePanel.setPosition(
+            (bubbleStagePos.x - bubblePanel.width / 2f)
+                .coerceIn(8f, (stageW - bubblePanel.width - 8f).coerceAtLeast(8f)),
+            (bubbleStagePos.y + 10f)
+                .coerceIn(8f, (stageH - bubblePanel.height - 8f).coerceAtLeast(8f))
+        )
+        bubblePanel.isVisible = true
     }
 
     override fun render(delta: Float) {
@@ -2487,7 +2720,20 @@ class GameScreen(
                 // statis (massa 0), tidak ada dinamika yang perlu
                 // disimulasikan per frame; raycast tetap bekerja karena
                 // broadphase terisi saat body ditambahkan. Hemat CPU.
-                playerController.update(clampedDelta, touchpad)
+                // v10: selama pemain sendiri mengerjakan servis, kontrol
+                // terkunci (joystick/kamera/tombol) sampai servis selesai.
+                val locked = serviceSystem.isPlayerLockedByService
+                if (locked && !wasPlayerLocked) {
+                    // Berdiri di sisi lift menghadap kendaraan supaya
+                    // animasi servis terbaca selama terkunci.
+                    playerController.teleportTo(3.7f, 1.7f, -128f)
+                    playerController.sprintHeld = false
+                    showToast("Servis dimulai — fokus bekerja, kontrol terkunci sampai selesai.")
+                }
+                wasPlayerLocked = locked
+                if (!locked) {
+                    playerController.update(clampedDelta, touchpad)
+                }
                 serviceSystem.update(clampedDelta)
                 interactionSystem.update()
                 // Posisi terakhir untuk autosave momen penting (tanpa simpan per frame).
@@ -2506,8 +2752,12 @@ class GameScreen(
                 delta = clampedDelta,
                 hourOfDay = serviceSystem.dayCycle.hourOfDay,
                 beaconColor = beaconColor,
-                readyForPickup = readyForPickup
+                readyForPickup = readyForPickup,
+                orderedOrders = listOfNotNull(activeOrder) + serviceSystem.queue,
+                activeOrder = activeOrder,
+                advanceCustomers = !anyOverlayOpen
             )
+            updateServiceHud()
 
             if (toastState.visible) {
                 toastPanel.isVisible = toastState.update(clampedDelta)

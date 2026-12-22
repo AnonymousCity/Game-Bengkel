@@ -95,6 +95,13 @@ class AssetPart(
      * part statis ter-merge tidak berubah (lihat WorkshopWorld3D).
      */
     var lightKind: Int = 0
+
+    /**
+     * Peran pose duduk (v10): 0 = tidak ikut, 1 = paha/lutut (berputar
+     * horizontal), 2 = betis/sepatu (tetap vertikal, bergeser ke depan
+     * lutut), 3 = lengan (turun ke pangkuan). Diisi WargaAsset.
+     */
+    var poseKind: Int = 0
 }
 
 /**
@@ -108,6 +115,15 @@ class AssetGroup {
     var rollDeg: Float = 0f
     var scaleFactor: Float = 1f
     var bobAmp: Float = 0f
+
+    /**
+     * Pose duduk 0..1 (v10): 0 berdiri, 1 duduk penuh di kursi.
+     * Pemanggil menurunkan [position].y sebesar selisih tinggi pinggul
+     * berdiri vs dudukan kursi; part berkaki menekuk mengikuti nilai ini
+     * (paha horizontal, betis vertikal sampai lantai, lengan ke pangkuan).
+     */
+    var poseSit: Float = 0f
+        set(value) { field = value.coerceIn(0f, 1f) }
 
     /**
      * Prioritas kepadatan (v8): 0 = selalu ada (dekat bengkel/inti),
@@ -129,21 +145,35 @@ class AssetGroup {
      * @param wheelSpinDeg sudut putaran roda saat ini
      */
     fun update(time: Float, swing: Float, wheelSpinDeg: Float) {
-        val bob = if (bobAmp > 0f && swing > 0f) kotlin.math.abs(sin(time * 7f)) * bobAmp * swing else 0f
+        val bob = if (bobAmp > 0f && swing > 0f && poseSit < 0.05f)
+            kotlin.math.abs(sin(time * 7f)) * bobAmp * swing else 0f
         // v8: lewati transformasi identitas (rotasi 0 / skala 1 / offset 0).
         // Mayoritas part kendaraan/bangunan statis-dalam-grup tidak berputar,
         // jadi ini memangkas beberapa perkalian matriks per part per frame
         // tanpa mengubah hasil (identitas memang tidak mengubah matriks).
         for (part in parts) {
             val swingDeg = if (swing > 0f && part.swingAmp != 0f)
-                sin(time * 7f + part.swingPhase) * part.swingAmp * swing else 0f
-            val rx = part.euler.x + swingDeg + if (part.spin) wheelSpinDeg else 0f
+                sin(time * 7f + part.swingPhase) * part.swingAmp * swing * (1f - poseSit) else 0f
+            // Pose duduk: paha berputar -88 derajat (horizontal ke depan),
+            // lengan turun -30 derajat ke pangkuan, betis tetap vertikal.
+            val sitDeg = when (part.poseKind) {
+                1 -> -88f * poseSit
+                3 -> -30f * poseSit
+                else -> 0f
+            }
+            val rx = part.euler.x + swingDeg + sitDeg + if (part.spin) wheelSpinDeg else 0f
             val m = part.instance.transform
                 .setToTranslation(position.x, position.y + bob, position.z)
             if (yawDeg != 0f) m.rotate(Vector3.Y, yawDeg)
             if (rollDeg != 0f) m.rotate(Vector3.Z, rollDeg)
             if (scaleFactor != 1f) m.scale(scaleFactor, scaleFactor, scaleFactor)
             m.translate(part.pos)
+            // Betis/sepatu saat duduk: bergeser ke depan lutut (+Z lokal)
+            // dan naik, supaya tetap vertikal dari lutut sampai lantai
+            // walau pinggul sudah turun ke dudukan kursi.
+            if (part.poseKind == 2 && poseSit > 0f) {
+                m.translate(0f, 0.40f * poseSit, 0.44f * poseSit)
+            }
             if (rx != 0f) m.rotate(Vector3.X, rx)
             if (part.euler.y != 0f) m.rotate(Vector3.Y, part.euler.y)
             if (part.euler.z != 0f) m.rotate(Vector3.Z, part.euler.z)
@@ -166,15 +196,19 @@ class AssetGroup {
         )
     }
 
-    private var cachedBoundingRadius: Float = -1f
+    private var cachedBaseBoundingRadius: Float = -1f
 
     /**
      * Radius bola pembungkus grup (dari titik asal grup) untuk frustum
-     * culling. Dihitung sekali; part tidak berubah setelah aset dibangun.
+     * culling. Radius dasar (tanpa skala) dihitung sekali; [scaleFactor]
+     * terkini selalu dikalikan ulang karena grup upgrade/marker quest
+     * mulai dari skala 0,001 lalu membesar — radius yang ikut ter-cache
+     * saat masih kecil membuat aset hilang di tepi layar (culling
+     * terlalu agresif) setelah asetnya muncul.
      */
     val boundingRadius: Float
         get() {
-            if (cachedBoundingRadius < 0f) {
+            if (cachedBaseBoundingRadius < 0f) {
                 var maxR = 0.5f
                 for (part in parts) {
                     val cx = part.pos.x + part.pivotOffset.x
@@ -183,9 +217,9 @@ class AssetGroup {
                     val r = kotlin.math.sqrt(cx * cx + cy * cy + cz * cz) + part.radius
                     if (r > maxR) maxR = r
                 }
-                cachedBoundingRadius = maxR * scaleFactor + 0.5f
+                cachedBaseBoundingRadius = maxR
             }
-            return cachedBoundingRadius
+            return cachedBaseBoundingRadius * scaleFactor + 0.5f
         }
 
     fun render(batch: ModelBatch, environment: Environment) {
@@ -241,7 +275,27 @@ class AssetBuilder : Disposable {
     private fun texture(name: String): Texture = textures.getOrPut(name) {
         Texture(Gdx.files.internal("textures/$name")).apply {
             setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-            setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat)
+            // GLES2 (AndroidLauncher tidak memakai GL30): tekstur NPOT
+            // dengan wrap Repeat adalah incomplete texture dan bisa
+            // tampil hitam di HP (poster, papan kasir/gapura, plat
+            // nomor), padahal preview desktop GL3 normal. Tekstur NPOT
+            // semuanya papan/poster ber-UV 0..1 (texFit), jadi
+            // ClampToEdge aman; Repeat hanya untuk tekstur POT yang
+            // memang di-tiling mengikuti ukuran sisi (bata/lantai/kayu).
+            val wrap = textureWrapForSize(width, height)
+            setWrap(wrap, wrap)
+        }
+    }
+
+    companion object {
+        /** Wrap aman GLES2: Repeat hanya bila kedua sisi power-of-two. */
+        fun textureWrapForSize(width: Int, height: Int): Texture.TextureWrap {
+            fun isPot(n: Int) = n > 0 && (n and (n - 1)) == 0
+            return if (isPot(width) && isPot(height)) {
+                Texture.TextureWrap.Repeat
+            } else {
+                Texture.TextureWrap.ClampToEdge
+            }
         }
     }
 

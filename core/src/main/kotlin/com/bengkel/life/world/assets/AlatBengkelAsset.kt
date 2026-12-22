@@ -847,4 +847,74 @@ object AlatBengkelAsset {
         b.box(g, 0.50f, 0.16f, 0.03f, 0f, 1.86f, -0.07f, Palette.ORANGE) // sandaran lutut/tool tray
         return g
     }
+
+    /**
+     * Meja kasir bengkel (v10): badan kayu-teal, meja atas, mesin kasir
+     * + layar, papan KASIR menghadap pelanggan (sisi -X lokal setelah
+     * dirotasi dunia), brosur & pot tanaman kecil. Hadap lokal +Z =
+     * sisi pelanggan.
+     */
+    fun mejaKasir(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        val teal = Color(0.08f, 0.42f, 0.46f, 1f)
+        val tealDark = Color(0.05f, 0.30f, 0.34f, 1f)
+        b.box(g, 2.0f, 0.92f, 0.72f, 0f, 0.46f, 0f, tealDark)
+        b.box(g, 2.14f, 0.08f, 0.86f, 0f, 0.96f, 0f, Palette.WOOD, tex = "wood_planks.png")
+        b.box(g, 2.0f, 0.14f, 0.06f, 0f, 0.78f, 0.38f, Palette.ORANGE)
+        // panel depan + papan KASIR
+        b.box(g, 1.30f, 0.52f, 0.05f, 0f, 0.50f, 0.385f, Palette.WHITE,
+            tex = "sign_kasir.png", emissive = true, texFit = true)
+        // mesin kasir + layar + struk
+        b.box(g, 0.46f, 0.20f, 0.42f, -0.62f, 1.10f, -0.05f, Palette.STEEL_DARK)
+        b.box(g, 0.40f, 0.30f, 0.05f, -0.62f, 1.34f, -0.20f, Palette.BLACK, rx = -12f, gloss = true)
+        b.box(g, 0.34f, 0.24f, 0.02f, -0.62f, 1.34f, -0.165f,
+            Color(0.35f, 0.85f, 0.80f, 1f), rx = -12f, emissive = true)
+        b.box(g, 0.16f, 0.22f, 0.02f, -0.38f, 1.18f, 0.10f, Palette.WHITE, rx = 18f)
+        // kalkulator, brosur, pot tanaman
+        b.box(g, 0.20f, 0.04f, 0.28f, 0.15f, 1.02f, 0.12f, Palette.BLACK)
+        b.box(g, 0.34f, 0.03f, 0.24f, 0.62f, 1.015f, 0.10f, Palette.ORANGE, ry = 14f)
+        b.cylinder(g, 0.09f, 0.16f, 0.86f, 1.08f, -0.18f, Color(0.72f, 0.36f, 0.22f, 1f))
+        b.sphere(g, 0.13f, 0.86f, 1.26f, -0.18f, Palette.LEAF, sy = 0.85f)
+        // kursi petugas di belakang meja
+        b.box(g, 0.48f, 0.07f, 0.46f, 0.25f, 0.50f, -0.72f, Color(0.20f, 0.24f, 0.32f, 1f))
+        b.box(g, 0.48f, 0.55f, 0.07f, 0.25f, 0.82f, -0.94f, Color(0.20f, 0.24f, 0.32f, 1f))
+        b.cylinder(g, 0.035f, 0.48f, 0.25f, 0.25f, -0.72f, Palette.CHROME)
+        return g
+    }
+
+    /**
+     * Kursi ruang tunggu (v10): dudukan empuk setinggi 0,46 m (sesuai
+     * pose duduk NPC), sandaran, rangka baja. Hadap lokal +Z; dunia
+     * memutarnya menghadap ke dalam bengkel.
+     */
+    fun kursiTunggu(b: AssetBuilder, cushion: Color): AssetGroup {
+        val g = AssetGroup()
+        b.box(g, 0.56f, 0.10f, 0.52f, 0f, 0.41f, 0f, cushion)
+        b.box(g, 0.56f, 0.58f, 0.10f, 0f, 0.76f, -0.27f, cushion, rx = -7f)
+        b.box(g, 0.60f, 0.06f, 0.56f, 0f, 0.34f, 0f, Palette.STEEL_DARK)
+        for (sx in listOf(-0.24f, 0.24f)) {
+            b.box(g, 0.05f, 0.36f, 0.05f, sx, 0.18f, 0.22f, Palette.CHROME, gloss = true)
+            b.box(g, 0.05f, 0.36f, 0.05f, sx, 0.18f, -0.22f, Palette.CHROME, gloss = true)
+            // sandaran tangan
+            b.box(g, 0.06f, 0.05f, 0.46f, sx * 1.22f, 0.66f, 0.0f, Palette.WOOD_DARK)
+            b.box(g, 0.04f, 0.20f, 0.04f, sx * 1.22f, 0.55f, 0.18f, Palette.STEEL_DARK)
+        }
+        return g
+    }
+
+    /** Meja kecil + majalah di ruang tunggu. */
+    fun mejaTunggu(b: AssetBuilder): AssetGroup {
+        val g = AssetGroup()
+        b.box(g, 1.15f, 0.06f, 0.55f, 0f, 0.42f, 0f, Palette.WOOD, tex = "wood_planks.png")
+        for (sx in listOf(-0.50f, 0.50f)) {
+            b.box(g, 0.05f, 0.42f, 0.05f, sx, 0.21f, 0.20f, Palette.STEEL_DARK)
+            b.box(g, 0.05f, 0.42f, 0.05f, sx, 0.21f, -0.20f, Palette.STEEL_DARK)
+        }
+        b.box(g, 0.30f, 0.025f, 0.22f, -0.28f, 0.465f, 0f, Palette.ORANGE, ry = 12f)
+        b.box(g, 0.28f, 0.025f, 0.20f, 0.22f, 0.465f, 0.04f,
+            Color(0.14f, 0.52f, 0.56f, 1f), ry = -18f)
+        b.cylinder(g, 0.07f, 0.13f, 0.44f, 0.52f, -0.12f, Color(0.72f, 0.36f, 0.22f, 1f))
+        b.sphere(g, 0.10f, 0.44f, 0.66f, -0.12f, Palette.LEAF_LIGHT, sy = 0.85f)
+        return g
+    }
 }

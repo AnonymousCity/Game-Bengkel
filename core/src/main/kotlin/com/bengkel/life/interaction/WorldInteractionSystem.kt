@@ -6,6 +6,7 @@ import com.bengkel.life.physics.BulletPhysicsWorld
 import com.bengkel.life.world.InteractableKind
 import com.bengkel.life.world.InteractableTarget
 import com.bengkel.life.world.WorkshopWorld3D
+import com.bengkel.life.workshop.CustomerPhase
 import com.bengkel.life.workshop.ServiceTaskStatus
 import com.bengkel.life.workshop.WorkshopServiceSystem
 
@@ -34,7 +35,7 @@ class WorldInteractionSystem(
     fun interactWithFocused(): String {
         val target = focusedTarget
         if (target == null) {
-            return "Arahkan bidikan ke NPC quest, Paman Darma, kendaraan servis, meja kerja, rak suku cadang, atau kompresor."
+            return "Arahkan bidikan ke NPC quest, Paman Darma, kendaraan servis, kasir bengkel, meja kerja, rak suku cadang, atau kompresor."
         }
 
         return when (target.kind) {
@@ -42,10 +43,9 @@ class WorldInteractionSystem(
             InteractableKind.WORKBENCH -> {
                 val active = serviceSystem.activeOrder
                 if (active != null && active.status == ServiceTaskStatus.IN_SERVICE) {
-                    serviceSystem.advanceWorkStep(2.0f)
-                    serviceSystem.lastStatusMessage
+                    "Servis ${active.requestedService.displayName} berjalan ${(active.progressRatio * 100).toInt()}% — tunggu sampai selesai."
                 } else {
-                    "Meja Kerja: Pastikan kendaraan dalam antrean sudah masuk ke area servis."
+                    "Meja Kerja: pelanggan akan datang membawa kendaraannya, menjelaskan di kasir, lalu duduk menunggu."
                 }
             }
             InteractableKind.PARTS_RACK -> {
@@ -65,12 +65,12 @@ class WorldInteractionSystem(
             InteractableKind.COMPRESSOR -> {
                 val active = serviceSystem.activeOrder
                 if (active != null && active.status == ServiceTaskStatus.IN_SERVICE) {
-                    serviceSystem.advanceWorkStep(2.5f)
-                    serviceSystem.lastStatusMessage
+                    "Kompresor membantu servis ${active.requestedService.displayName} (${(active.progressRatio * 100).toInt()}%)."
                 } else {
-                    "Kompresor siap digunakan untuk mempercepat pekerjaan saat servis berjalan."
+                    "Kompresor siap digunakan saat servis berjalan."
                 }
             }
+            InteractableKind.WORKSHOP_CASHIER -> handleWorkshopCashierInteraction()
         }
     }
 
@@ -109,22 +109,45 @@ class WorldInteractionSystem(
         val active = serviceSystem.activeOrder
         return when {
             active == null -> {
-                val started = serviceSystem.startServiceForNextCustomer()
-                val current = serviceSystem.activeOrder
-                if (started && current != null) {
-                    world3D.setVehicleColor(current.paintColor)
-                }
+                serviceSystem.startServiceForNextCustomer()
                 serviceSystem.lastStatusMessage
             }
             active.status == ServiceTaskStatus.IN_SERVICE -> {
-                serviceSystem.advanceWorkStep(1.5f)
-                serviceSystem.lastStatusMessage
+                // v10: servis berjalan otomatis dengan progress bar;
+                // pemain terkunci fokus bekerja, tidak bisa di-skip klik.
+                if (active.servicedByEmployee) {
+                    "Karyawan sedang mengerjakan ${active.requestedService.displayName} (${(active.progressRatio * 100).toInt()}%). Kamu bebas bergerak."
+                } else {
+                    "Kamu sedang mengerjakan ${active.requestedService.displayName} (${(active.progressRatio * 100).toInt()}%). Fokus dulu sampai selesai."
+                }
             }
             active.status == ServiceTaskStatus.READY_FOR_PICKUP -> {
-                serviceSystem.completeAndCollectPayment()
-                serviceSystem.lastStatusMessage
+                "${active.customerName} menuju kasir untuk membayar. Temui dia di meja kasir bengkel."
             }
             else -> serviceSystem.lastStatusMessage
+        }
+    }
+
+    /** Meja kasir bengkel v10: terima pembayaran / info pelanggan. */
+    private fun handleWorkshopCashierInteraction(): String {
+        val active = serviceSystem.activeOrder
+        if (active != null && active.status == ServiceTaskStatus.READY_FOR_PICKUP) {
+            serviceSystem.completeAndCollectPayment()
+            return serviceSystem.lastStatusMessage
+        }
+        val front = serviceSystem.frontOrder
+        return when {
+            front == null ->
+                "Kasir bengkel: belum ada pelanggan. Buka bengkel dan tunggu pelanggan datang membawa kendaraannya."
+            front.phase == CustomerPhase.AT_CASHIER_EXPLAIN ->
+                "${front.customerName} menjelaskan: ${com.bengkel.life.workshop.serviceComplaint(front.requestedService)} Minta ${front.requestedService.displayName}, estimasi ${com.bengkel.life.ui.fmtRp(front.totalPrice)}. Dia akan duduk menunggu."
+            front.phase == CustomerPhase.WAITING_SEATED && active == null -> {
+                serviceSystem.startServiceForNextCustomer()
+                serviceSystem.lastStatusMessage
+            }
+            front.phase == CustomerPhase.IN_SERVICE ->
+                "Servis ${front.requestedService.displayName} untuk ${front.customerName} berjalan ${(front.progressRatio * 100).toInt()}%."
+            else -> "${front.customerName} ${front.phase.label}."
         }
     }
 }

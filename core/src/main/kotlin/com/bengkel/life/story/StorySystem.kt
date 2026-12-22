@@ -191,13 +191,18 @@ class StorySystem {
         val choice = node.choices.find { it.id == choiceId } ?: return "Pilihan dialog tidak ditemukan."
         choicesMade += 1
 
+        // Node ch4 (catatan ayah/Paman) tidak mengubah relasi NPC mana
+        // pun; sebelumnya jatuh ke else Bu Ratna sehingga ending
+        // menaikkan relasi Bu Ratna tanpa alasan.
         val npcForNode = when (node.id) {
             "ch1_wijaya_1" -> NpcId.PAK_WIJAYA
             "ch2_ratna_1" -> NpcId.BU_RATNA
             "ch3_bara_1" -> NpcId.BARA
-            else -> NpcId.BU_RATNA
+            else -> null
         }
-        npcRelations[npcForNode] = ((npcRelations[npcForNode] ?: 0) + choice.relationDelta).coerceIn(-100, 100)
+        if (npcForNode != null) {
+            npcRelations[npcForNode] = ((npcRelations[npcForNode] ?: 0) + choice.relationDelta).coerceIn(-100, 100)
+        }
         onEffect(choice.relationDelta, choice.reputationDelta, choice.cashDelta)
 
         if (choice.advanceChapter) {

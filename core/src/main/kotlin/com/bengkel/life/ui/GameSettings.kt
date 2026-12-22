@@ -216,8 +216,9 @@ object GameSettings {
     // ------------------------------------------------------------------
 
     /**
-     * Preset panjang hari: 0 Cepat (10 dtk/jam), 1 Normal (20 dtk/jam,
-     * default), 2 Lambat (35 dtk/jam), 3 Sangat Lambat (55 dtk/jam).
+     * Preset panjang hari v10: 0 Cepat (30 dtk/jam), 1 Normal
+     * (60 dtk/jam, default), 2 Lambat (100 dtk/jam),
+     * 3 Sangat Lambat (160 dtk/jam).
      * Setelah mengubahnya, panggil WorkshopServiceSystem.applyDayLengthSetting().
      */
     var dayLengthPreset: Int
@@ -232,11 +233,11 @@ object GameSettings {
     val dayLengthPresetEnum: DayLengthPreset
         get() = DayLengthPreset.fromIndex(dayLengthPreset)
 
-    /** Detik nyata per 1 jam game menurut preset aktif (10/20/35/55). */
+    /** Detik nyata per 1 jam game menurut preset aktif (30/60/100/160). */
     val secondsPerGameHour: Float
         get() = dayLengthPresetEnum.secondsPerGameHour
 
-    /** Label preset aktif, mis. "Normal (20 dtk/jam, 8 menit/hari)". */
+    /** Label preset aktif, mis. "Normal (60 dtk/jam, 24 menit/hari)". */
     val dayLengthLabel: String
         get() = dayLengthPresetEnum.fullLabel
 
