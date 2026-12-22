@@ -49,10 +49,13 @@ data class LoadedPlayerState(
 }
 
 /**
- * Simpan/muat permainan (v11).
+ * Simpan/muat permainan (v12).
  *
- * - save_version=11; save lama tanpa versi tetap dimuat (migrasi rupiah
+ * - save_version=12; save lama tanpa versi tetap dimuat (migrasi rupiah
  *   kecil + tahap quest NPC ditangani QuestSystem.importStatuses).
+ * - v12 menyatukan saldo: kunci "money" adalah satu-satunya saldo Uang.
+ *   Save lama (<= v11) bermigrasi money = cash + savings, tidak ada uang
+ *   hilang; kunci lama dihapus saat save v12 ditulis.
  * - v11 menambah workshop_exp + facilities_csv. Save lama tanpa
  *   workshop_exp: level bengkel dipertahankan apa adanya dan EXP awal
  *   dihitung dari completed_jobs (sisa (jobs x 10) terhadap ambang level
@@ -70,7 +73,7 @@ class SaveLoadSystem(
     private val prefsName: String = "bengkel_life_simulator_save_v1"
 ) {
     companion object {
-        const val CURRENT_SAVE_VERSION = 11
+        const val CURRENT_SAVE_VERSION = 12
     }
 
     /** Posisi pemain dari load terakhir (SPAWN untuk save lama tanpa posisi). */
@@ -116,8 +119,10 @@ class SaveLoadSystem(
             p.putFloat("hour", serviceSystem.dayCycle.hourOfDay)
             p.putInteger("saved_at_day", serviceSystem.dayCycle.currentDay)
             p.putFloat("saved_at_hour", serviceSystem.dayCycle.hourOfDay)
-            p.putInteger("cash", serviceSystem.economy.cash)
-            p.putInteger("savings", serviceSystem.economy.savings)
+            p.putInteger("money", serviceSystem.economy.money)
+            // Kunci saldo lama dibersihkan agar tidak ada sisa saldo kedua.
+            p.remove("cash")
+            p.remove("savings")
             p.putInteger("debt", serviceSystem.economy.debt)
             p.putInteger("unpaid_bills", serviceSystem.economy.unpaidBills)
             p.putInteger("parts_stock", serviceSystem.partsStock)
@@ -233,17 +238,28 @@ class SaveLoadSystem(
             val converted = if (smallRupiah) v else v / 100
             return converted.coerceIn(0, 10_000_000)
         }
+        // Migrasi saldo v12: save baru memakai "money"; save lama
+        // menjumlahkan cash + savings (masing-masing sudah dikonversi
+        // rupiah kecil oleh money()) sehingga tidak ada uang hilang.
+        val hasMoneyKey = if (useBackup) backup.containsKey("money") else safeContains(p, "money")
+        val hasLegacyCash = if (useBackup) backup.containsKey("cash") else safeContains(p, "cash")
+        val hasLegacySavings = if (useBackup) backup.containsKey("savings") else safeContains(p, "savings")
+        val loadedMoney = when {
+            hasMoneyKey -> money("money", 3_000)
+            hasLegacyCash || hasLegacySavings ->
+                (money("cash", 0) + money("savings", 0)).coerceIn(0, 10_000_000)
+            else -> 3_000
+        }
         runCatching {
             serviceSystem.restoreEconomyAndStock(
-                cash = money("cash", 2_500),
-                savings = money("savings", 500),
+                money = loadedMoney,
                 debt = money("debt", 15_000),
                 unpaidBills = money("unpaid_bills", 0),
                 partsStock = safeInt(p, "parts_stock", 10).coerceIn(0, 100_000),
                 completedJobs = safeInt(p, "completed_jobs", 0).coerceIn(0, 1_000_000)
             )
             serviceSystem.economy.restoreState(
-                serviceSystem.economy.cash, serviceSystem.economy.savings,
+                serviceSystem.economy.money,
                 serviceSystem.economy.debt, serviceSystem.economy.unpaidBills,
                 lastWeeklyRentDayVal = safeInt(p, "last_weekly_rent_day", 0).coerceIn(0, 100_000),
                 lastMonthlyRentDayVal = safeInt(p, "last_monthly_rent_day", 0).coerceIn(0, 100_000)
@@ -423,11 +439,15 @@ class SaveLoadSystem(
             if (!safeBoolean(p, "has_save", false)) return
             val day = safeInt(p, "day", Int.MIN_VALUE)
             if (day !in 1..100_000) return
+            val snapshotMoney = if (safeContains(p, "money")) {
+                safeInt(p, "money", 0)
+            } else {
+                safeInt(p, "cash", 0) + safeInt(p, "savings", 0)
+            }
             val snapshot = listOf(
                 "day" to day.toString(),
                 "hour" to safeFloat(p, "hour", 8f).toString(),
-                "cash" to safeInt(p, "cash", 0).toString(),
-                "savings" to safeInt(p, "savings", 0).toString(),
+                "money" to snapshotMoney.toString(),
                 "debt" to safeInt(p, "debt", 0).toString(),
                 "unpaid_bills" to safeInt(p, "unpaid_bills", 0).toString(),
                 "economy_small_rupiah" to safeBoolean(p, "economy_small_rupiah", false).toString(),

@@ -6,7 +6,7 @@ enum class StoryChapter(
     val summary: String
 ) {
     CHAPTER_1_WARISAN(1, "Chapter 1: Warisan Berdebu", "Raka mewarisi bengkel tua almarhum ayahnya yang dibayangi utang & ancaman penyitaan."),
-    CHAPTER_2_PASOKAN(2, "Chapter 2: Roda Ekonomi & Pemasok", "Menata kas bengkel, membuka kompresor, dan menjalin relasi dengan Bu Ratna."),
+    CHAPTER_2_PASOKAN(2, "Chapter 2: Roda Ekonomi & Pemasok", "Menata uang bengkel, membuka kompresor, dan menjalin relasi dengan Bu Ratna."),
     CHAPTER_3_PERSAINGAN(3, "Chapter 3: Panas di Jalanan", "Menghadapi tekanan Bara dari bengkel pesaing serta pesanan penting pelanggan."),
     CHAPTER_4_RAHASIA_AYAH(4, "Chapter 4: Jejak di Buku Catatan Ayah", "Menyelidiki dokumen lama ayah dan menentukan arah akhir masa depan bengkel.")
 }
@@ -24,7 +24,7 @@ data class DialogueChoice(
     val replyLine: String,
     val relationDelta: Int = 0,
     val reputationDelta: Int = 0,
-    val cashDelta: Int = 0,
+    val moneyDelta: Int = 0,
     val advanceChapter: Boolean = false
 )
 
@@ -85,7 +85,7 @@ class StorySystem {
         "ch2_ratna_1" to DialogueNode(
             id = "ch2_ratna_1",
             speaker = "${NpcId.BU_RATNA.displayName} (${NpcId.BU_RATNA.role})",
-            line = "Ayahmu dulu sering menolong mekanik muda, tapi lupa menghitung arus kas. Kalau kompresor sudah ada, kerja bengkelmu bakal jauh lebih ngebut.",
+            line = "Ayahmu dulu sering menolong mekanik muda, tapi lupa menghitung arus uang. Kalau kompresor sudah ada, kerja bengkelmu bakal jauh lebih ngebut.",
             choices = listOf(
                 DialogueChoice(
                     id = "c2_partner",
@@ -100,7 +100,7 @@ class StorySystem {
                     label = "Boleh saya minta modal awal kecil untuk beli oli & baut?",
                     replyLine = "Ini Rp250 sebagai bantuan awal. Jangan disia-siakan.",
                     relationDelta = 5,
-                    cashDelta = 250,
+                    moneyDelta = 250,
                     advanceChapter = true
                 )
             )
@@ -147,7 +147,7 @@ class StorySystem {
                     replyLine = "Ending Terbuka: Raja Otomotif Kota — Bengkel berkembang pesat dengan tim mekanik solid.",
                     relationDelta = 10,
                     reputationDelta = 8,
-                    cashDelta = 500,
+                    moneyDelta = 500,
                     advanceChapter = true
                 )
             )
@@ -184,7 +184,7 @@ class StorySystem {
 
     fun applyChoice(
         choiceId: String,
-        onEffect: (relationDelta: Int, reputationDelta: Int, cashDelta: Int) -> Unit
+        onEffect: (relationDelta: Int, reputationDelta: Int, moneyDelta: Int) -> Unit
     ): String {
         if (isFinished) return "Cerita utama sudah selesai: $endingTitle"
         val node = getCurrentNode()
@@ -203,7 +203,7 @@ class StorySystem {
         if (npcForNode != null) {
             npcRelations[npcForNode] = ((npcRelations[npcForNode] ?: 0) + choice.relationDelta).coerceIn(-100, 100)
         }
-        onEffect(choice.relationDelta, choice.reputationDelta, choice.cashDelta)
+        onEffect(choice.relationDelta, choice.reputationDelta, choice.moneyDelta)
 
         if (choice.advanceChapter) {
             when (currentChapter) {

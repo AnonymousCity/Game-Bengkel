@@ -166,3 +166,16 @@ supaya teksturnya berulang mengikuti ukuran.
 - NPC diganti total dari gaya v4 (dinilai seperti Zepeto) menjadi basis tubuh original pria/wanita/anak/lansia berproporsi manusia nyata, pakaian muted, wajah natural, rambut/hijab/peci/topi, aksesori tas/jam/kacamata.
 - Pengendara motor juga dirampingkan realistis dengan helm/visor mengikuti kepala.
 - Preview: `docs/preview/preview-npc-realistis-trio.png`, `preview-npc-realistis.png`, `preview-npc-realistis-34.png`, `preview-npc-realistis-dekat.png`, `preview-paman-kasir.png`.
+
+## Update v12: satu saldo Uang
+
+- Saldo Kas dan Tabungan digabung jadi satu saldo **Uang**: hasil servis
+  masuk ke saldo ini, semua pengeluaran (suku cadang, upgrade, gaji,
+  listrik, sewa, cicilan) keluar dari saldo yang sama. Aplikasi Bank
+  tidak lagi punya setor/tarik tabungan; isinya saldo Uang, utang,
+  tunggakan, sewa berikutnya, cicil utang, dan bayar tunggakan.
+- Game baru mulai dengan Uang Rp3.000 (gabungan awal lama
+  Rp2.500 + Rp500). Save lama bermigrasi Uang = kas + tabungan lama,
+  kunci save baru `money` (save_version 12), kunci lama dibersihkan.
+- Meja kasir dan alur bayar di kasir tetap ada; yang dihapus hanya
+  pemisahan saldonya.

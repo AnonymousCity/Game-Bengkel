@@ -58,7 +58,6 @@ import com.bengkel.life.world.InteractableKind
 import com.bengkel.life.world.WorkshopWorld3D
 import com.bengkel.life.workshop.CustomerPhase
 import com.bengkel.life.workshop.ServiceTaskStatus
-import com.bengkel.life.workshop.BANK_STEP
 import com.bengkel.life.workshop.DEBT_STEP
 import com.bengkel.life.workshop.PROMO_COST
 import com.bengkel.life.workshop.SUPPLIER_BIG_COST
@@ -502,7 +501,7 @@ class GameScreen(
     /**
      * Feedback aksi terakhir di panel toko/tas/kelola (audit v9.1).
      * Toast HUD ditekan selama overlay terbuka, jadi hasil aksi
-     * (termasuk gagal: tas penuh, kas kurang) ditampilkan sebagai
+     * (termasuk gagal: tas penuh, uang kurang) ditampilkan sebagai
      * baris status di dalam panelnya; dikosongkan tiap panel dibuka.
      */
     private var panelStatusMessage: String = ""
@@ -1509,8 +1508,8 @@ class GameScreen(
             "locked" -> prog.restoreState(1, 0, 1, 12, emptySet(), workshopExp = 40)
             "available" -> {
                 prog.restoreState(1, 0, 2, 12, emptySet(), workshopExp = 60)
-                if (serviceSystem.economy.cash < 8000) {
-                    serviceSystem.economy.recordServiceIncome(8000 - serviceSystem.economy.cash)
+                if (serviceSystem.economy.money < 8000) {
+                    serviceSystem.economy.recordServiceIncome(8000 - serviceSystem.economy.money)
                 }
             }
             "bought" -> prog.restoreState(
@@ -1549,7 +1548,7 @@ class GameScreen(
         refreshHudText()
     }
 
-    /** Uji layout: nama terpanjang + kas sangat besar (preview saja). */
+    /** Uji layout: nama terpanjang + uang sangat besar (preview saja). */
     fun stressUiPreview() {
         serviceSystem.economy.recordServiceIncome(123_456_789)
         refreshHudText()
@@ -1598,7 +1597,7 @@ class GameScreen(
         return header
     }
 
-    /** Chip info pill (kas/tas/nilai pengaturan). */
+    /** Chip info pill (uang/tas/nilai pengaturan). */
     private fun infoChip(text: String, bg: NinePatchDrawable = chipTeal): Table =
         Table().apply {
             background = bg
@@ -1990,10 +1989,10 @@ class GameScreen(
         return !prog.hasFacility(f) && prog.workshopLevel >= f.minWorkshopLevel
     }
 
-    /** Ada upgrade fasilitas yang bisa langsung dibangun dengan kas saat ini. */
+    /** Ada upgrade fasilitas yang bisa langsung dibangun dengan uang saat ini. */
     private fun hasAffordableFacility(): Boolean =
         WorkshopFacilityUpgrade.entries.any {
-            facilityUnlocked(it) && serviceSystem.economy.cash >= it.cost
+            facilityUnlocked(it) && serviceSystem.economy.money >= it.cost
         }
 
     /** Servis lagi menuju level bengkel berikutnya (10 EXP per servis). */
@@ -2055,7 +2054,7 @@ class GameScreen(
             eco.unpaidBills > 0 ->
                 "Eh, ada tunggakan ${fmtRp(eco.unpaidBills)} yang belum dibayar. Mampir ke aplikasi Bank ya, biar nggak makin numpuk."
             hasAffordableFacility() ->
-                "Kabar baik: ada fasilitas baru yang sudah bisa dibangun. Cek aplikasi Upgrade, kasmu lagi cukup tuh."
+                "Kabar baik: ada fasilitas baru yang sudah bisa dibangun. Cek aplikasi Upgrade, uangmu lagi cukup tuh."
             serviceSystem.isPromoActive ->
                 "Promosi ${serviceSystem.workshopName} lagi tayang nih, pelanggan bakal datang lebih cepat. Siap-siap ya!"
             !serviceSystem.isWorkshopOpen ->
@@ -2215,8 +2214,8 @@ class GameScreen(
             }
             PhoneApp.BANK -> {
                 val eco = serviceSystem.economy
-                phoneContentTable.add(Label("Kas: ${fmtRp(eco.cash)}", labelStyle)).left().padTop(6f).row()
-                phoneContentTable.add(Label("Tabungan: ${fmtRp(eco.savings)}", labelStyle)).left().row()
+                phoneContentTable.add(Label("Uang: ${fmtRp(eco.money)}", labelStyle)).left().padTop(6f).row()
+                phoneContentTable.add(Label("Semua hasil servis masuk ke saldo Uang ini.", compactWhiteStyle).apply { setWrap(true) }).width(324f).left().padBottom(4f).row()
                 phoneContentTable.add(Label("Sisa Utang: ${fmtRp(eco.debt)}", labelStyle)).left().row()
                 phoneContentTable.add(Label("Tunggakan: ${fmtRp(eco.unpaidBills)}", labelStyle)).left().row()
                 phoneContentTable.add(
@@ -2226,12 +2225,6 @@ class GameScreen(
                         compactWhiteStyle
                     ).apply { setWrap(true) }
                 ).width(324f).left().padTop(6f).padBottom(12f).row()
-                phoneContentTable.add(actionButton("Setor Tabungan ${fmtRp(BANK_STEP)}") {
-                    phoneAction { serviceSystem.depositSavings(BANK_STEP) }
-                }).width(324f).height(48f).padBottom(7f).row()
-                phoneContentTable.add(actionButton("Tarik Tabungan ${fmtRp(BANK_STEP)}") {
-                    phoneAction { serviceSystem.withdrawSavings(BANK_STEP) }
-                }).width(324f).height(48f).padBottom(7f).row()
                 phoneContentTable.add(actionButton("Cicil Utang ${fmtRp(DEBT_STEP)}", styleOrange) {
                     phoneAction { serviceSystem.payDebtInstallment(DEBT_STEP) }
                 }).width(324f).height(48f).padBottom(7f).row()
@@ -2264,10 +2257,10 @@ class GameScreen(
             }
             PhoneApp.UPGRADE -> {
                 val prog = serviceSystem.progression
-                val cash = serviceSystem.economy.cash
+                val money = serviceSystem.economy.money
                 val expNeed = prog.expForNextWorkshopLevel
                 val servicesLeft = servicesToNextWorkshopLevel()
-                // Header: level + EXP + kas, ringkas selebar layar HP.
+                // Header: level + EXP + uang, ringkas selebar layar HP.
                 val headerCard = Table().apply {
                     background = themeCardAlt
                     pad(10f, 12f, 10f, 12f)
@@ -2296,11 +2289,11 @@ class GameScreen(
                 }
                 headerCard.add(expBar).width(308f).left().padTop(6f).row()
                 headerCard.add(
-                    Label("Kas: ${fmtRp(cash)}", smallStyle).apply { setWrap(true) }
+                    Label("Uang: ${fmtRp(money)}", smallStyle).apply { setWrap(true) }
                 ).width(308f).left().padTop(6f).row()
                 headerCard.add(
                     Label(
-                        "Tiap servis yang beres nambah 10 EXP. Level naik, fasilitas baru kebuka — tinggal bangun pakai kas di bawah ini.",
+                        "Tiap servis yang beres nambah 10 EXP. Level naik, fasilitas baru kebuka — tinggal bangun pakai uang di bawah ini.",
                         compactWhiteStyle
                     ).apply { setWrap(true) }
                 ).width(308f).left().padTop(4f).row()
@@ -2317,8 +2310,8 @@ class GameScreen(
                     ).width(308f).left().row()
                     confirmCard.add(
                         Label(
-                            "Harganya ${fmtRp(f.cost)}. Kasmu sekarang ${fmtRp(cash)}, " +
-                                "jadi sisa kas setelah bangun: ${fmtRp(cash - f.cost)}.",
+                            "Harganya ${fmtRp(f.cost)}. Uangmu sekarang ${fmtRp(money)}, " +
+                                "jadi sisa uang setelah bangun: ${fmtRp(money - f.cost)}.",
                             smallStyle
                         ).apply { setWrap(true) }
                     ).width(308f).left().padTop(4f).row()
@@ -2329,7 +2322,7 @@ class GameScreen(
                     }).size(148f, 48f).padRight(12f)
                     confirmRow.add(actionButton("BATAL", styleDark) {
                         pendingFacility = null
-                        phoneStatusLabel.setText("Oke, dibatalkan. Uangnya tetap aman di kas.")
+                        phoneStatusLabel.setText("Oke, dibatalkan. Uangmu tetap utuh.")
                         rebuildPhoneContent()
                     }).size(148f, 48f)
                     confirmCard.add(confirmRow).left().padTop(10f).row()
@@ -2339,7 +2332,7 @@ class GameScreen(
                 for (f in WorkshopFacilityUpgrade.entries) {
                     val owned = prog.hasFacility(f)
                     val unlocked = prog.workshopLevel >= f.minWorkshopLevel
-                    val affordable = cash >= f.cost
+                    val affordable = money >= f.cost
                     val card = Table().apply {
                         background = themeCardAlt
                         pad(10f, 12f, 10f, 12f)
@@ -2372,7 +2365,7 @@ class GameScreen(
                             actionRow.add(
                                 Label(
                                     if (affordable) "Tersedia — siap dibangun."
-                                    else "Tersedia, tapi kas kurang ${fmtRp(f.cost - cash)} lagi.",
+                                    else "Tersedia, tapi uang kurang ${fmtRp(f.cost - money)} lagi.",
                                     if (affordable) compactGreenStyle else compactRedStyle
                                 ).apply { setWrap(true) }
                             ).width(186f).left().padRight(10f)
@@ -2391,8 +2384,8 @@ class GameScreen(
                                 // Tampak nonaktif; diketuk tetap menjelaskan kekurangannya.
                                 actionRow.add(actionButton("BELI", styleDark) {
                                     phoneStatusLabel.setText(
-                                        "Kasmu belum cukup buat ${f.displayName}. " +
-                                            "Kurang ${fmtRp(f.cost - cash)} lagi — beresin beberapa servis dulu ya."
+                                        "Uangmu belum cukup buat ${f.displayName}. " +
+                                            "Kurang ${fmtRp(f.cost - money)} lagi — beresin beberapa servis dulu ya."
                                     )
                                 }).size(112f, 48f)
                             }
@@ -2588,7 +2581,7 @@ class GameScreen(
             ).apply { setWrap(true) }
         ).width(680f).left().padBottom(8f).row()
         val chipRow = Table()
-        chipRow.add(infoChip("Kas ${fmtRp(serviceSystem.economy.cash)}", chipOrange)).padRight(8f)
+        chipRow.add(infoChip("Uang ${fmtRp(serviceSystem.economy.money)}", chipOrange)).padRight(8f)
         chipRow.add(infoChip("Tas ${inv.usedSlots}/${inv.capacity} slot")).padRight(8f)
         chipRow.add(infoChip("Stok cadang ${serviceSystem.partsStock}", chipDark))
         shopContentTable.add(chipRow).left().padBottom(10f).row()
@@ -2770,7 +2763,7 @@ class GameScreen(
                 val dailyElec = eco.baseElectricityCost + (serviceSystem.progression.getOwnedUpgrades().size * EconomySystem.ELECTRICITY_PER_EQUIPMENT)
                 val dailySalary = serviceSystem.employees.getTotalDailySalaries()
                 managementContentTable.add(
-                    Label("Kas: ${fmtRp(eco.cash)} | Tabungan: ${fmtRp(eco.savings)} | Sisa Utang: ${fmtRp(eco.debt)}", promptStyle).apply { setWrap(true) }
+                    Label("Uang: ${fmtRp(eco.money)} | Sisa Utang: ${fmtRp(eco.debt)}", promptStyle).apply { setWrap(true) }
                 ).width(1040f).left().padBottom(8f).row()
                 managementContentTable.add(
                     Label("Biaya harian — Listrik: ${fmtRp(dailyElec)} | Gaji: ${fmtRp(dailySalary)} | Tunggakan: ${fmtRp(eco.unpaidBills)}", smallStyle).apply { setWrap(true) }
@@ -2783,12 +2776,6 @@ class GameScreen(
                     ).apply { setWrap(true) }
                 ).width(1040f).left().padBottom(14f).row()
                 val row1 = Table()
-                row1.add(actionButton("Setor Tabungan ${fmtRp(BANK_STEP)}") {
-                    manageAction { serviceSystem.depositSavings(BANK_STEP) }
-                }).size(280f, 54f).padRight(8f)
-                row1.add(actionButton("Tarik Tabungan ${fmtRp(BANK_STEP)}") {
-                    manageAction { serviceSystem.withdrawSavings(BANK_STEP) }
-                }).size(280f, 54f).padRight(8f)
                 row1.add(actionButton("Cicil Utang ${fmtRp(DEBT_STEP)}", styleOrange) {
                     manageAction { serviceSystem.payDebtInstallment(DEBT_STEP) }
                 }).size(260f, 54f)
@@ -2942,7 +2929,7 @@ class GameScreen(
         clockLabel.setTextIfChanged(clock)
         phoneClockLabel.setTextIfChanged(clock)
         moneyLabel.setTextIfChanged(
-            "Kas ${fmtRp(eco.cash)}\nRep ${prog.reputation} • Cadang ${serviceSystem.partsStock}"
+            "Uang ${fmtRp(eco.money)}\nRep ${prog.reputation} • Cadang ${serviceSystem.partsStock}"
         )
         levelLabel.setTextIfChanged(
             "Bengkel Lv.${prog.workshopLevel} • EXP ${prog.workshopExp}/${prog.expForNextWorkshopLevel}\n" +

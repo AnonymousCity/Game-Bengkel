@@ -28,7 +28,6 @@ const val PROMO_COST = 250
 const val SUPPLIER_SMALL_COST = 550
 const val SUPPLIER_BIG_COST = 1_300
 /** Nominal tombol Bank di HP/panel kelola. */
-const val BANK_STEP = 500
 const val DEBT_STEP = 1_000
 /** Nama bengkel bawaan sebelum diganti pemain (v11). */
 const val DEFAULT_WORKSHOP_NAME = "Bengkel Life"
@@ -212,7 +211,7 @@ class WorkshopServiceSystem(
         playerName to "Iya, Paman. Aku dengar bengkelnya sudah lama tutup sejak Ayah meninggal.",
         "Paman Darma" to "Betul. Ayahmu membangun bisnis bengkel ini dari nol, dan wasiatnya jelas: kamulah yang harus melanjutkannya. Bukan dijual, bukan dibiarkan kosong.",
         "Paman Darma" to "Tapi dengar baik-baik: tanah dan bangunannya masih sewa. Setiap minggu kamu bayar sewa mingguan ${fmtRp(economy.weeklyRentCost)}, jatuh tempo di akhir Hari 7, 14, 21, dan seterusnya.",
-        "Paman Darma" to "Lalu ada sewa bulanan ${fmtRp(economy.monthlyRentCost)} di akhir Hari 30, 60, 90, dan seterusnya. Listrik dan gaji karyawan dibayar harian, jadi jangan sampai kas kosong.",
+        "Paman Darma" to "Lalu ada sewa bulanan ${fmtRp(economy.monthlyRentCost)} di akhir Hari 30, 60, 90, dan seterusnya. Listrik dan gaji karyawan dibayar harian, jadi jangan sampai uang kosong.",
         playerName to "Kalau uangku belum cukup pas jatuh tempo, bagaimana, Paman?",
         "Paman Darma" to "Kekurangannya dicatat sebagai tunggakan, bukan langsung bangkrut. Tapi jangan dibiarkan menumpuk — lunasi lewat aplikasi Bank di HP-mu begitu ada rezeki. Utang lama ayahmu juga masih ${fmtRp(economy.debt)}, cicil pelan-pelan.",
         "Paman Darma" to "Untuk sekarang bengkelnya masih TUTUP, papan TUTUP masih tergantung di depan. Kalau sudah siap, tekan tombol BUKA BENGKEL, lalu layani pelanggan pertamamu. Paman ada di sekitar sini kalau kamu mau bertanya lagi.",
@@ -251,7 +250,7 @@ class WorkshopServiceSystem(
         val nextWeekly = economy.nextWeeklyRentDay(dayCycle.currentDay)
         val nextMonthly = economy.nextMonthlyRentDay(dayCycle.currentDay)
         lastStatusMessage = when (uncleChatCount % 3) {
-            1 -> "Paman Darma: \"Ingat, sewa mingguan ${fmtRp(economy.weeklyRentCost)} jatuh tempo akhir Hari $nextWeekly, sewa bulanan ${fmtRp(economy.monthlyRentCost)} akhir Hari $nextMonthly. Siapkan kasnya ya.\""
+            1 -> "Paman Darma: \"Ingat, sewa mingguan ${fmtRp(economy.weeklyRentCost)} jatuh tempo akhir Hari $nextWeekly, sewa bulanan ${fmtRp(economy.monthlyRentCost)} akhir Hari $nextMonthly. Siapkan uangnya ya.\""
             2 -> "Paman Darma: \"Pelanggan senang bengkel yang jujur dan cepat. Jangan biarkan antrean menunggu terlalu lama.\""
             else -> "Paman Darma: \"Ayahmu dulu selalu menyapa warga yang lewat. Reputasi itu modal utama bengkel kecil seperti kita.\""
         }
@@ -304,7 +303,7 @@ class WorkshopServiceSystem(
             sb.append(" | Sewa bulanan ${fmtRp(report.monthlyRentCharged)} jatuh tempo & dipotong")
         }
         if (report.shortfallToBills > 0) {
-            sb.append(" | Kas kurang ${fmtRp(report.shortfallToBills)} masuk tunggakan (lunasi di HP > Bank)")
+            sb.append(" | Uang kurang ${fmtRp(report.shortfallToBills)} masuk tunggakan (lunasi di HP > Bank)")
         }
         // Pengingat H-1 jatuh tempo sewa
         val tomorrow = completedDay + 1
@@ -628,7 +627,7 @@ class WorkshopServiceSystem(
         activeOrder = null
         lastStatusMessage = buildString {
             append("Pembayaran diterima: +${fmtRp(payout)} dari ${current.customerName} ")
-            append("(+$repGain Rep, +10 EXP Bengkel).")
+            append("(+$repGain Rep, +10 EXP Bengkel). Uang sekarang ${fmtRp(economy.money)}.")
             if (leveledUp) {
                 append(" Level Mekanik $playerName naik ke Lv.${progression.mechanicLevel}!")
             }
@@ -653,8 +652,8 @@ class WorkshopServiceSystem(
 
     fun restockParts(batchSize: Int = 5, costPerBatch: Int = 600): Boolean {
         val cost = priceWithMarket(costPerBatch)
-        if (!economy.spendCash(cost, isPartsPurchase = true)) {
-            lastStatusMessage = "Kas tidak cukup untuk restok suku cadang (butuh ${fmtRp(cost)})."
+        if (!economy.spendMoney(cost, isPartsPurchase = true)) {
+            lastStatusMessage = "Uang tidak cukup untuk restok suku cadang (butuh ${fmtRp(cost)})."
             return false
         }
         val received = restockQuantity(batchSize)
@@ -677,8 +676,8 @@ class WorkshopServiceSystem(
             lastStatusMessage = "Butuh Bengkel Lv.${upgrade.minWorkshopLevel} untuk membeli ${upgrade.displayName}."
             return false
         }
-        if (!economy.spendCash(upgrade.cost)) {
-            lastStatusMessage = "Kas tidak cukup untuk membeli ${upgrade.displayName} (${fmtRp(upgrade.cost)})."
+        if (!economy.spendMoney(upgrade.cost)) {
+            lastStatusMessage = "Uang tidak cukup untuk membeli ${upgrade.displayName} (${fmtRp(upgrade.cost)})."
             return false
         }
         progression.unlockUpgrade(upgrade)
@@ -711,7 +710,7 @@ class WorkshopServiceSystem(
     /**
      * Beli upgrade fasilitas bengkel (v11). Syarat: belum dimiliki, level
      * bengkel cukup, fasilitas sebelumnya dalam urutan enum sudah dimiliki
-     * (dibangun berurutan), dan kas cukup. Pesan kegagalan/sukses jelas
+     * (dibangun berurutan), dan uang cukup. Pesan kegagalan/sukses jelas
      * di [lastStatusMessage]; progres langsung disimpan saat berhasil.
      */
     fun buyFacilityUpgrade(facility: WorkshopFacilityUpgrade): Boolean {
@@ -732,9 +731,9 @@ class WorkshopServiceSystem(
                 "${facility.displayName}, fasilitas dibangun berurutan."
             return false
         }
-        if (!economy.spendCash(facility.cost)) {
-            lastStatusMessage = "Kas tidak cukup untuk membangun ${facility.displayName} " +
-                "(butuh ${fmtRp(facility.cost)}, kas sekarang ${fmtRp(economy.cash)})."
+        if (!economy.spendMoney(facility.cost)) {
+            lastStatusMessage = "Uang tidak cukup untuk membangun ${facility.displayName} " +
+                "(butuh ${fmtRp(facility.cost)}, uang sekarang ${fmtRp(economy.money)})."
             return false
         }
         progression.unlockFacility(facility)
@@ -756,8 +755,8 @@ class WorkshopServiceSystem(
             return false
         }
         val hireFee = candidate.dailySalary
-        if (!economy.spendCash(hireFee)) {
-            lastStatusMessage = "Kas tidak cukup untuk uang muka rekrut ${candidate.name} (${fmtRp(hireFee)})."
+        if (!economy.spendMoney(hireFee)) {
+            lastStatusMessage = "Uang tidak cukup untuk uang muka rekrut ${candidate.name} (${fmtRp(hireFee)})."
             return false
         }
         val hired: MechanicEmployee? = employees.hireEmployee(employeeId, maxEmployees)
@@ -779,8 +778,8 @@ class WorkshopServiceSystem(
             return false
         }
         val cost = emp.trainingCost
-        if (!economy.spendCash(cost)) {
-            lastStatusMessage = "Kas tidak cukup untuk melatih ${emp.name} (butuh ${fmtRp(cost)})."
+        if (!economy.spendMoney(cost)) {
+            lastStatusMessage = "Uang tidak cukup untuk melatih ${emp.name} (butuh ${fmtRp(cost)})."
             return false
         }
         val trained = employees.trainEmployee(employeeId)
@@ -798,10 +797,10 @@ class WorkshopServiceSystem(
             return lastStatusMessage
         }
         val choicesBefore = story.choicesMade
-        val reply = story.applyChoice(choiceId) { _, repDelta, cashDelta ->
+        val reply = story.applyChoice(choiceId) { _, repDelta, moneyDelta ->
             if (repDelta != 0) progression.adjustReputation(repDelta)
-            if (cashDelta > 0) economy.recordServiceIncome(cashDelta)
-            else if (cashDelta < 0) economy.spendCash(-cashDelta)
+            if (moneyDelta > 0) economy.recordServiceIncome(moneyDelta)
+            else if (moneyDelta < 0) economy.spendMoney(-moneyDelta)
         }
         lastStatusMessage = reply.replace("Raka", playerName)
         if (story.choicesMade > choicesBefore) {
@@ -871,14 +870,13 @@ class WorkshopServiceSystem(
     }
 
     fun restoreEconomyAndStock(
-        cash: Int,
-        savings: Int,
+        money: Int,
         debt: Int,
         unpaidBills: Int,
         partsStock: Int,
         completedJobs: Int
     ) {
-        economy.restoreState(cash, savings, debt, unpaidBills)
+        economy.restoreState(money, debt, unpaidBills)
         this.partsStock = partsStock.coerceAtLeast(0)
         this.completedJobsCount = completedJobs.coerceAtLeast(0)
     }
@@ -917,7 +915,7 @@ class WorkshopServiceSystem(
     fun resetNewGame() {
         quests.resetQuests()
         story.reset()
-        economy.restoreState(2_500, 500, 15_000, 0)
+        economy.restoreState(3_000, 15_000, 0)
         progression.restoreState(1, 0, 1, 12, emptySet(), workshopExp = 0, facilities = emptySet())
         employees.restoreHiredState(emptyList())
         dayCycle.restoreState(1, 8f)
@@ -984,8 +982,8 @@ class WorkshopServiceSystem(
             return false
         }
         val price = shopPrice(item)
-        if (!economy.spendCash(price, isPartsPurchase = true)) {
-            lastStatusMessage = "Kas tidak cukup untuk membeli ${item.displayName} (${fmtRp(price)})."
+        if (!economy.spendMoney(price, isPartsPurchase = true)) {
+            lastStatusMessage = "Uang tidak cukup untuk membeli ${item.displayName} (${fmtRp(price)})."
             return false
         }
         inventory.add(item)
@@ -1001,8 +999,8 @@ class WorkshopServiceSystem(
             lastStatusMessage = "Tas sudah kapasitas maksimum (${inventory.capacity} slot)."
             return false
         }
-        if (!economy.spendCash(cost)) {
-            lastStatusMessage = "Kas tidak cukup untuk upgrade tas ke $nextCap slot (butuh ${fmtRp(cost)})."
+        if (!economy.spendMoney(cost)) {
+            lastStatusMessage = "Uang tidak cukup untuk upgrade tas ke $nextCap slot (butuh ${fmtRp(cost)})."
             return false
         }
         inventory.upgrade()
@@ -1095,8 +1093,8 @@ class WorkshopServiceSystem(
             lastStatusMessage = "Sudah promosi hari ini. Coba lagi besok supaya tidak dianggap spam."
             return false
         }
-        if (!economy.spendCash(cost)) {
-            lastStatusMessage = "Kas tidak cukup untuk promosi medsos (butuh ${fmtRp(cost)})."
+        if (!economy.spendMoney(cost)) {
+            lastStatusMessage = "Uang tidak cukup untuk promosi medsos (butuh ${fmtRp(cost)})."
             return false
         }
         lastPromoDay = dayCycle.currentDay
@@ -1114,8 +1112,8 @@ class WorkshopServiceSystem(
         val qty = restockQuantity(baseQty)
         val baseCost = if (bigOrder) SUPPLIER_BIG_COST else SUPPLIER_SMALL_COST
         val cost = priceWithMarket(baseCost)
-        if (!economy.spendCash(cost, isPartsPurchase = true)) {
-            lastStatusMessage = "Kas tidak cukup untuk pesan $qty suku cadang via telepon (${fmtRp(cost)})."
+        if (!economy.spendMoney(cost, isPartsPurchase = true)) {
+            lastStatusMessage = "Uang tidak cukup untuk pesan $qty suku cadang via telepon (${fmtRp(cost)})."
             return false
         }
         partsStock += qty
@@ -1175,27 +1173,7 @@ class WorkshopServiceSystem(
             .coerceAtLeast(0)
     }
 
-    fun depositSavings(amount: Int = 500): Boolean {
-        return if (economy.depositToSavings(amount)) {
-            lastStatusMessage = "Setor tabungan +${fmtRp(amount)} (Saldo Tabungan: ${fmtRp(economy.savings)})."
-            saveCurrentProgress()
-            true
-        } else {
-            lastStatusMessage = "Kas tidak cukup untuk setor tabungan ${fmtRp(amount)}."
-            false
-        }
-    }
 
-    fun withdrawSavings(amount: Int = 500): Boolean {
-        return if (economy.withdrawFromSavings(amount)) {
-            lastStatusMessage = "Tarik tabungan ${fmtRp(amount)} ke kas."
-            saveCurrentProgress()
-            true
-        } else {
-            lastStatusMessage = "Saldo tabungan tidak mencukupi."
-            false
-        }
-    }
 
     fun payDebtInstallment(amount: Int = 1_000): Boolean {
         val paid = economy.payDebt(amount)
@@ -1209,7 +1187,7 @@ class WorkshopServiceSystem(
             saveCurrentProgress()
             true
         } else {
-            lastStatusMessage = if (economy.debt <= 0) "Seluruh utang warisan sudah lunas!" else "Kas tidak cukup untuk membayar utang."
+            lastStatusMessage = if (economy.debt <= 0) "Seluruh utang warisan sudah lunas!" else "Uang tidak cukup untuk membayar utang."
             false
         }
     }
@@ -1221,7 +1199,7 @@ class WorkshopServiceSystem(
             saveCurrentProgress()
             true
         } else {
-            lastStatusMessage = "Tidak ada tunggakan atau kas belum mencukupi."
+            lastStatusMessage = "Tidak ada tunggakan atau uang belum mencukupi."
             false
         }
     }

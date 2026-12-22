@@ -195,7 +195,7 @@ class QuestSystem {
             ),
             outroLines = listOf(
                 "Lima servis selesai. Ayahmu pasti bangga melihat bengkelnya ramai lagi, {player}.",
-                "Ini tabungan yang dulu dititipkan ayahmu untuk bengkel. Pakai baik-baik, dan teruskan warisannya."
+                "Ini uang yang dulu dititipkan ayahmu untuk bengkel. Pakai baik-baik, dan teruskan warisannya."
             )
         ),
         QuestDefinition(

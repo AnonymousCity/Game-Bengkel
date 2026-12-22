@@ -8,7 +8,6 @@ data class DailyFinancialReport(
     val electricityExpense: Int,
     val salaryExpense: Int,
     val debtInterestAdded: Int,
-    val savingsInterestEarned: Int,
     /** Sewa mingguan yang jatuh tempo hari itu (0 bila tidak jatuh tempo). */
     val weeklyRentCharged: Int = 0,
     /** Sewa bulanan yang jatuh tempo hari itu (0 bila tidak jatuh tempo). */
@@ -27,16 +26,19 @@ data class DailyFinancialReport(
  * Ekonomi rupiah kecil: semua angka awal game berada di kisaran ratusan
  * sampai belasan ribu rupiah, bukan ratusan ribu/jutaan.
  *
+ * v12: hanya ada SATU saldo pemain, [money] ("Uang"). Tidak ada lagi
+ * pemisahan uang bengkel vs tabungan: pendapatan servis masuk ke saldo
+ * ini dan semua pengeluaran keluar dari saldo yang sama.
+ *
  * Sewa tempat dibayar berkala, bukan harian:
  * - sewa mingguan [weeklyRentCost] jatuh tempo di akhir Hari 7, 14, 21, ...
  * - sewa bulanan [monthlyRentCost] jatuh tempo di akhir Hari 30, 60, 90, ...
- * Listrik dan gaji karyawan tetap dibayar harian. Bila kas tidak cukup,
+ * Listrik dan gaji karyawan tetap dibayar harian. Bila uang tidak cukup,
  * sisanya masuk [unpaidBills] (tunggakan) — game tidak soft-lock dan
  * tunggakan bisa dilunasi kapan pun lewat aplikasi Bank.
  */
 class EconomySystem(
-    initialCash: Int = 2_500,
-    initialSavings: Int = 500,
+    initialMoney: Int = 3_000,
     initialDebt: Int = 15_000,
     var weeklyRentCost: Int = 500,
     var monthlyRentCost: Int = 1_500,
@@ -48,10 +50,8 @@ class EconomySystem(
         const val ELECTRICITY_PER_EQUIPMENT = 15
     }
 
-    var cash: Int = initialCash
-        private set
-
-    var savings: Int = initialSavings
+    /** Satu-satunya saldo uang pemain. */
+    var money: Int = initialMoney
         private set
 
     var debt: Int = initialDebt
@@ -84,46 +84,34 @@ class EconomySystem(
 
     fun recordServiceIncome(amount: Int) {
         if (amount <= 0) return
-        cash += amount
+        money += amount
         todayRevenue += amount
     }
 
-    fun spendCash(amount: Int, isPartsPurchase: Boolean = false): Boolean {
+    fun spendMoney(amount: Int, isPartsPurchase: Boolean = false): Boolean {
         if (amount <= 0) return true
-        if (cash < amount) return false
-        cash -= amount
+        if (money < amount) return false
+        money -= amount
         if (isPartsPurchase) {
             todayPartsExpense += amount
         }
         return true
     }
 
-    fun depositToSavings(amount: Int): Boolean {
-        if (amount <= 0 || cash < amount) return false
-        cash -= amount
-        savings += amount
-        return true
-    }
 
-    fun withdrawFromSavings(amount: Int): Boolean {
-        if (amount <= 0 || savings < amount) return false
-        savings -= amount
-        cash += amount
-        return true
-    }
 
     fun payDebt(amount: Int): Int {
-        if (amount <= 0 || debt <= 0 || cash <= 0) return 0
-        val actualPayment = minOf(amount, debt, cash)
-        cash -= actualPayment
+        if (amount <= 0 || debt <= 0 || money <= 0) return 0
+        val actualPayment = minOf(amount, debt, money)
+        money -= actualPayment
         debt -= actualPayment
         return actualPayment
     }
 
     fun payUnpaidBills(): Int {
-        if (unpaidBills <= 0 || cash <= 0) return 0
-        val paid = minOf(unpaidBills, cash)
-        cash -= paid
+        if (unpaidBills <= 0 || money <= 0) return 0
+        val paid = minOf(unpaidBills, money)
+        money -= paid
         unpaidBills -= paid
         return paid
     }
@@ -151,16 +139,13 @@ class EconomySystem(
         val totalOperational = rent + electricity + totalDailySalaries
 
         var shortfall = 0
-        if (cash >= totalOperational) {
-            cash -= totalOperational
+        if (money >= totalOperational) {
+            money -= totalOperational
         } else {
-            shortfall = totalOperational - cash
-            cash = 0
+            shortfall = totalOperational - money
+            money = 0
             unpaidBills += shortfall
         }
-
-        val savingsInterest = (savings * 0.002f).toInt()
-        savings += savingsInterest
 
         val debtInterest = if (debt > 0) (debt * 0.005f).toInt() else 0
         debt += debtInterest
@@ -173,7 +158,6 @@ class EconomySystem(
             electricityExpense = electricity,
             salaryExpense = totalDailySalaries,
             debtInterestAdded = debtInterest,
-            savingsInterestEarned = savingsInterest,
             weeklyRentCharged = weeklyRent,
             monthlyRentCharged = monthlyRent,
             shortfallToBills = shortfall
@@ -185,11 +169,10 @@ class EconomySystem(
     }
 
     fun restoreState(
-        cashVal: Int, savingsVal: Int, debtVal: Int, unpaidVal: Int,
+        moneyVal: Int, debtVal: Int, unpaidVal: Int,
         lastWeeklyRentDayVal: Int = 0, lastMonthlyRentDayVal: Int = 0
     ) {
-        cash = cashVal.coerceAtLeast(0)
-        savings = savingsVal.coerceAtLeast(0)
+        money = moneyVal.coerceAtLeast(0)
         debt = debtVal.coerceAtLeast(0)
         unpaidBills = unpaidVal.coerceAtLeast(0)
         lastWeeklyRentDay = lastWeeklyRentDayVal.coerceAtLeast(0)
@@ -198,7 +181,7 @@ class EconomySystem(
         todayPartsExpense = 0
     }
 
-    /** Pulihkan counter rekap hari berjalan dari save (tanpa mengubah kas). */
+    /** Pulihkan counter rekap hari berjalan dari save (tanpa mengubah uang). */
     fun restoreDailyCounters(revenue: Int, partsExpense: Int) {
         todayRevenue = revenue.coerceAtLeast(0)
         todayPartsExpense = partsExpense.coerceAtLeast(0)
