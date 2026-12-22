@@ -426,13 +426,15 @@ class WorkshopWorld3D(
 
     /** Kasir di dalam toko, Paman Darma di halaman bengkel, papan BUKA/TUTUP. */
     private fun buildKasirDanPapan() {
-        // Paman Darma menunggu di halaman depan bengkel (dialog pembuka).
-        // Berdiri menghadap titik spawn pemain; collider-nya target interaksi.
+        // v13: Paman Darma menunggu di trotoar BARAT di luar bengkel
+        // (dulu di dalam area servis 1,7/4,9 dan sangat mengganggu
+        // jalur kendaraan/kasir). Dekat untuk dialog pembuka, marker
+        // "!" menuntun pemain, tapi tidak menghalangi apa pun.
         val paman = WargaAsset.create(assets, WargaAsset.pamanLook())
-        paman.place(1.7f, 0.06f, 4.9f, 18f)
+        paman.place(-12.9f, 0.06f, 10.7f, 75f)
         pamanGroup = paman
         dynamicGroups.add(paman)
-        addCollider(0.75f, 1.85f, 0.75f, 1.7f, 0.95f, 4.9f,
+        addCollider(0.75f, 1.85f, 0.75f, -12.9f, 0.95f, 10.7f,
             InteractableTarget("paman_darma", "Paman Darma", InteractableKind.PAMAN))
 
         val kasir = WargaAsset.create(assets, WargaAsset.kasirLook())
@@ -457,9 +459,10 @@ class WorkshopWorld3D(
     }
 
     /**
-     * NPC quest fisik v9: Pak Wijaya (halaman bengkel), Bu Ratna
-     * (depan Toko Suku Cadang), Bara (depan Bengkel Pesaing),
-     * Dito (taman kota). Collider-nya InteractableTarget QUEST_NPC.
+     * NPC quest fisik: Pak Wijaya (trotoar barat luar bengkel, v13 —
+     * dulu di dalam area servis), Bu Ratna (depan Toko Suku Cadang),
+     * Bara (depan Bengkel Pesaing), Dito (taman kota). Semua di luar
+     * area servis/antrean/kasir. Collider InteractableTarget QUEST_NPC.
      */
     private fun buildQuestNpcs() {
         data class QuestNpcSpec(
@@ -470,7 +473,7 @@ class WorkshopWorld3D(
             QuestNpcSpec(
                 "quest_npc_wijaya", "Pak Wijaya — Penagih & Kreditur Lama",
                 WargaLook(col(0xA97652), col(0x12808A), col(0x3E3A34), col(0x4A423C), WargaStyle.BAPAK_PECI, col(0xE86A17)),
-                -2.8f, 0.06f, 6.2f, 20f
+                -15.8f, 0.06f, 10.7f, 65f
             ),
             QuestNpcSpec(
                 "quest_npc_ratna", "Bu Ratna — Toko Suku Cadang",
@@ -806,6 +809,8 @@ class WorkshopWorld3D(
      * ikut aktif/nonaktif (diparkir 60 m di bawah tanah saat belum beli).
      */
     fun setFacilityVisuals(owned: Set<WorkshopFacilityUpgrade>) {
+        customerActors.bay2Available =
+            WorkshopFacilityUpgrade.WORKSHOP_LUAS in owned
         if (owned == facilityVisualState) return
         facilityVisualState = owned.toSet()
         for ((facility, group) in facilityGroups) {
@@ -1983,8 +1988,9 @@ class WorkshopWorld3D(
         addCollider(1.2f, 2.5f, 3.2f, -11.05f, 1.35f, -2f,
             InteractableTarget("parts_rack", "Rak Suku Cadang", InteractableKind.PARTS_RACK))
 
-        addStatic(AlatBengkelAsset.kompresor(assets), 8.6f, 0.10f, -7.6f, -18f)
-        addCollider(2.2f, 1.8f, 1.5f, 8.6f, 0.95f, -7.6f,
+        // Kompresor di pojok timur-belakang, bebas petak parkir 7.
+        addStatic(AlatBengkelAsset.kompresor(assets), 10.55f, 0.10f, -8.15f, -18f)
+        addCollider(2.2f, 1.8f, 1.5f, 10.55f, 0.95f, -8.15f,
             InteractableTarget("compressor_main", "Kompresor Bengkel", InteractableKind.COMPRESSOR))
 
         // Lift dua tiang mengelilingi mobil servis
@@ -2096,6 +2102,28 @@ class WorkshopWorld3D(
         for ((cx, cz) in listOf(-4.2f to 8.6f, -4.2f to 5.4f, 4.2f to 5.4f)) {
             addStatic(AlatBengkelAsset.coneLaluLintas(assets), cx, 0.06f, cz, cx * 9f)
         }
+
+        // ---- Area parkir pelanggan di dalam bengkel (v13 revisi) ----
+        // Garis petak kanan (5, 7) dan barat (1, 2) + papan petunjuk.
+        // Kendaraan menunggu parkir di sini, bukan antre di luar.
+        val parking = AssetGroup()
+        fun petak(cx: Float, cz: Float, w: Float, d: Float) {
+            val t = 0.11f
+            assets.box(parking, w, 0.02f, t, cx, 0.125f, cz - d / 2f, Palette.WHITE)
+            assets.box(parking, w, 0.02f, t, cx, 0.125f, cz + d / 2f, Palette.WHITE)
+            assets.box(parking, t, 0.02f, d, cx - w / 2f, 0.125f, cz, Palette.YELLOW_LINE)
+            assets.box(parking, t, 0.02f, d, cx + w / 2f, 0.125f, cz, Palette.YELLOW_LINE)
+        }
+        petak(7.8f, -0.6f, 2.5f, 5.0f)   // petak 5 kanan tengah
+        petak(7.8f, -5.4f, 2.5f, 5.0f)   // petak 7 kanan belakang (luas)
+        petak(-7.4f, 6.6f, 5.0f, 2.5f)   // petak 1 barat depan
+        petak(-7.4f, 1.6f, 5.0f, 2.5f)   // petak 2 barat tengah
+        addStatic(parking, 0f, 0f, 0f)
+        val parkSign = textPanel(
+            listOf("AREA PARKIR", "PELANGGAN"), 2.2f, 0.85f,
+            col(0x1F5FA8), Palette.WHITE, accent = Palette.YELLOW_LINE, jitter = true
+        )
+        addStatic(parkSign, 11.62f, 2.55f, -3.0f, -90f)
     }
 
     // ------------------------------------------------------------------
@@ -2233,18 +2261,21 @@ class WorkshopWorld3D(
         // Berhenti di luar slot parkir halaman pelanggan (x +-13,8) supaya
         // tidak berjalan menembus kendaraan antrean yang sedang parkir.
         walker(0, Vector3(-30f, 0.14f, 9.1f), Vector3(-17.5f, 0.14f, 9.1f), 1.25f, 0.25f)
-        walker(0, Vector3(30f, 0.14f, 9.1f), Vector3(17.5f, 0.14f, 9.1f), 1.25f, 0.6f, crowdPriority = 1)
+        // (segmen trotoar timur lama dihapus v13: kini jalur antrean
+        // kendaraan pelanggan di luar bengkel)
         walker(3, Vector3(32f, 0.16f, 18.9f), Vector3(-32f, 0.16f, 18.9f), 1.1f, 0.55f, crowdPriority = 1)
         // Ibu belanja di teras toko bangunan
         walker(4, Vector3(-6f, 0.12f, 20.35f), Vector3(6f, 0.12f, 20.35f), 0.7f, 0.4f)
-        // Mekanik mondar-mandir di dalam bengkel
-        walker(5, Vector3(-3.95f, 0.10f, 1.5f), Vector3(-3.95f, 0.10f, -6.5f), 1.0f, 0.15f) // koridor tengah-barat (bebas bay 2 WORKSHOP_LUAS di x -8,8..-4,7)
+        // v13: tidak ada warga mondar-mandir di dalam bengkel lagi
+        // (dulu mekanik walker di koridor servis sangat mengganggu);
+        // ia kini jalan di trotoar seberang jalan.
+        walker(5, Vector3(-20f, 0.16f, 18.9f), Vector3(20f, 0.16f, 18.9f), 1.0f, 0.15f, crowdPriority = 1)
         // Anak sekolah di trotoar seberang
         walker(6, Vector3(-17f, 0.16f, 18.9f), Vector3(-3f, 0.16f, 18.9f), 1.55f, 0.7f, crowdPriority = 1) // anak sudah berproporsi anak di WargaAsset v5
         // Bapak peci jalan ke arah SPBU
-        walker(2, Vector3(13f, 0.06f, 6.6f), Vector3(23.5f, 0.06f, 6.6f), 0.95f, 0.3f, crowdPriority = 1) // selatan slot halaman & area cuci, ke arah SPBU
+        walker(2, Vector3(13f, 0.16f, 18.9f), Vector3(26f, 0.16f, 18.9f), 0.95f, 0.3f, crowdPriority = 1) // trotoar seberang ke arah SPBU, bebas antrean kendaraan
         // Pemuda menyeberang zebra cross
-        walker(1, Vector3(8f, 0.10f, 18.6f), Vector3(8f, 0.06f, 9.6f), 1.35f, 0.1f)
+        walker(1, Vector3(-8f, 0.10f, 18.6f), Vector3(-8f, 0.06f, 10.9f), 1.35f, 0.1f) // menyeberang di barat, bebas celah masuk kendaraan
         // Warga jalan di trotoar depan bengkel (bukan pelanggan: awal game
         // bengkel tutup dan belum ada pelanggan)
         // (walker trotoar dalam lama dihapus: kini area ruang tunggu v10)
@@ -2500,6 +2531,9 @@ class WorkshopWorld3D(
         customerActors.actorPosition(orderId)
 
     val customerActorCount: Int get() = customerActors.actorCount
+
+    /** Id pelanggan yang kendaraannya selesai keluar bengkel (v13). */
+    fun consumeExitedCustomerIds(): List<Int> = customerActors.consumeExitedIds()
 
     fun customerVehiclePosition(orderId: Int): Vector3? =
         customerActors.vehiclePosition(orderId)

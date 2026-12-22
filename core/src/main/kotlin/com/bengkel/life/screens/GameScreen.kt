@@ -2727,10 +2727,10 @@ class GameScreen(
                     // v9: pilihan cerita hanya lewat dialog NPC tujuan,
                     // panel ini hanya memberi petunjuk siapa yang ditemui.
                     val npcName = when (serviceSystem.story.currentNodeNpcId()) {
-                        "wijaya" -> "Pak Wijaya (depan bengkel)"
+                        "wijaya" -> "Pak Wijaya (trotoar barat bengkel)"
                         "ratna" -> "Bu Ratna (Toko Suku Cadang)"
                         "bara" -> "Bara (Bengkel Pesaing)"
-                        "paman" -> "Paman Darma (halaman bengkel, catatan meja kerja)"
+                        "paman" -> "Paman Darma (trotoar barat bengkel, catatan meja kerja)"
                         else -> node.speaker.replace("Raka", serviceSystem.playerName)
                     }
                     managementContentTable.add(
@@ -2945,8 +2945,24 @@ class GameScreen(
         if (statusLabel.style !== desiredStatusStyle) statusLabel.style = desiredStatusStyle
         statusLabel.setTextIfChanged(
             if (open) {
-                if (queue.isEmpty()) "• BENGKEL BUKA — antrean kosong"
-                else "• BENGKEL BUKA — antrean ${queue.size}: ${queue.first().customerName}"
+                // v13: urutan antrean nyata (aktif dulu, lalu FIFO),
+                // maks 3 nama supaya panel tidak membengkak.
+                val ordered = listOfNotNull(serviceSystem.activeOrder) + queue
+                if (ordered.isEmpty()) {
+                    "• BENGKEL BUKA — antrean kosong"
+                } else {
+                    val lines = ordered.take(3).mapIndexed { i, o ->
+                        "${i + 1}. ${o.customerName} — ${o.requestedService.displayName}" + when {
+                            o === serviceSystem.activeOrder -> " (servis)"
+                            o.phase == CustomerPhase.ARRIVING -> " (masuk)"
+                            i == 0 && o.vehicleInBay -> " (di bay)"
+                            else -> " (parkir)"
+                        }
+                    }
+                    val more = if (ordered.size > 3) "\n+${ordered.size - 3} lagi antre" else ""
+                    "• BENGKEL BUKA — antrean ${ordered.size}:\n" +
+                        lines.joinToString("\n") + more
+                }
             } else {
                 "• BENGKEL TUTUP"
             }
@@ -3147,6 +3163,11 @@ class GameScreen(
                 activeOrder = activeOrder,
                 advanceCustomers = !anyOverlayOpen
             )
+            // v13: kendaraan pelanggan sebelumnya selesai keluar ->
+            // gerbang antrean dibuka, giliran berikutnya boleh masuk.
+            for (exitedId in world3D.consumeExitedCustomerIds()) {
+                serviceSystem.onCustomerVehicleExited(exitedId)
+            }
             updateServiceHud()
 
             if (toastState.visible) {

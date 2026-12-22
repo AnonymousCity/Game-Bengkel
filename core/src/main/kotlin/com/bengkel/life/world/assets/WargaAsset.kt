@@ -301,8 +301,8 @@ object WargaAsset {
         for (side in listOf(-1f, 1f)) {
             val phase = if (side < 0) PI.toFloat() else 0f
             val sxPos = side * shoulderX
-            val upperR = (if (female) 0.050f else 0.058f) * w
-            val foreR = (if (female) 0.040f else 0.046f) * w
+            val upperR = (if (female) 0.046f else 0.052f) * w
+            val foreR = (if (female) 0.037f else 0.041f) * w
             val upperTilt = if (poseVariant == 2 && side < 0) -26f else side * 8.0f
             val foreBend = when {
                 poseVariant == 1 && side > 0 -> -54f
@@ -329,19 +329,34 @@ object WargaAsset {
             elbow.pivotOffset.set(0f, -Y(0.27f), 0f)
             elbow.euler.z = upperTilt
             elbow.swingAmp = 20f; elbow.swingPhase = phase; elbow.poseKind = 3
-            // lengan bawah meruncing ke pergelangan, sedikit menekuk ke depan
+            // ---- Lengan bawah + tangan dengan sendi SIKU sejati (v13) ----
+            // Geometri di bawah relatif terhadap siku (y=0 di siku,
+            // negatif ke bawah); jointOffset menaruhnya di ujung lengan
+            // atas dan euler adalah tekukan siku relatif. Dulu semua
+            // berputar dari bahu sehingga lengan bawah terlihat seperti
+            // papan panjang kaku dengan tangan kecil di ujungnya.
+            fun jointPart(part: AssetPart): AssetPart {
+                part.poseKind = 4
+                part.jointEuler.set(0f, 0f, upperTilt)
+                part.jointOffset.set(0f, -Y(0.27f), 0f)
+                part.euler.x = foreBend
+                part.euler.z = foreTilt - upperTilt
+                part.swingAmp = 20f; part.swingPhase = phase
+                return part
+            }
+            // lengan bawah proporsional: otot dekat siku, meruncing
+            // halus ke pergelangan ramping (panjang siku-pergelangan
+            // 0,24 m, sebanding lengan atas 0,27 m)
             val foreColor = if (longSleeve) torsoColor else skin
-            val fore = b.lathe(g, listOf(
-                lp(-Y(0.51f), foreR * 0.66f, foreR * 0.70f),
-                lp(-Y(0.47f), foreR * 0.74f, foreR * 0.78f),
-                lp(-Y(0.40f), foreR * 0.90f, foreR * 0.94f),
-                lp(-Y(0.325f), foreR * 1.0f, foreR * 1.03f),
-                lp(-Y(0.265f), foreR * 0.96f, foreR * 0.99f),
-                lp(-Y(0.24f), foreR * 0.88f, foreR * 0.92f)
+            jointPart(b.lathe(g, listOf(
+                lp(-Y(0.245f), foreR * 0.62f, foreR * 0.66f),
+                lp(-Y(0.215f), foreR * 0.72f, foreR * 0.76f),
+                lp(-Y(0.155f), foreR * 0.92f, foreR * 0.96f),
+                lp(-Y(0.085f), foreR * 1.02f, foreR * 1.05f),
+                lp(-Y(0.025f), foreR * 0.98f, foreR * 1.01f),
+                lp(Y(0.018f), foreR * 0.86f, foreR * 0.90f)
             ), sxPos, shoulderY, stoop, foreColor, segments = 22,
-                tex = if (longSleeve) torsoTex else null)
-            fore.euler.x = foreBend; fore.euler.z = foreTilt
-            fore.swingAmp = 20f; fore.swingPhase = phase; fore.poseKind = 3
+                tex = if (longSleeve) torsoTex else null))
             if (!longSleeve) {
                 // manset lengan pendek mengikuti taper lengan atas
                 val cuff = b.lathe(g, listOf(
@@ -352,86 +367,102 @@ object WargaAsset {
                 cuff.euler.z = upperTilt
                 cuff.swingAmp = 20f; cuff.swingPhase = phase; cuff.poseKind = 3
             } else {
-                // manset pergelangan lengan panjang
-                val cuff = b.lathe(g, listOf(
-                    lp(-Y(0.51f), foreR * 0.72f, foreR * 0.76f),
-                    lp(-Y(0.482f), foreR * 0.78f, foreR * 0.82f)
-                ), sxPos, shoulderY, stoop, torsoColor, segments = 20, tex = torsoTex)
-                cuff.euler.x = foreBend; cuff.euler.z = foreTilt
-                cuff.swingAmp = 20f; cuff.swingPhase = phase; cuff.poseKind = 3
+                // manset pergelangan lengan panjang (di frame siku)
+                jointPart(b.lathe(g, listOf(
+                    lp(-Y(0.245f), foreR * 0.70f, foreR * 0.74f),
+                    lp(-Y(0.218f), foreR * 0.77f, foreR * 0.81f)
+                ), sxPos, shoulderY, stoop, torsoColor, segments = 20, tex = torsoTex))
             }
             if (side < 0 && look.style == WargaStyle.PRIA && variant % 2 == 1) {
                 // tali jam mengikuti pergelangan
-                val watch = b.lathe(g, listOf(
-                    lp(-Y(0.497f), foreR * 0.76f, foreR * 0.80f),
-                    lp(-Y(0.474f), foreR * 0.80f, foreR * 0.84f)
-                ), sxPos, shoulderY, stoop, col(0x2A2A2C), segments = 20)
-                watch.euler.x = foreBend; watch.euler.z = foreTilt
-                watch.swingAmp = 20f; watch.swingPhase = phase; watch.poseKind = 3
+                jointPart(b.lathe(g, listOf(
+                    lp(-Y(0.232f), foreR * 0.75f, foreR * 0.79f),
+                    lp(-Y(0.210f), foreR * 0.79f, foreR * 0.83f)
+                ), sxPos, shoulderY, stoop, col(0x2A2A2C), segments = 20))
             }
-            // telapak menyatu pergelangan sampai ujung jari membulat
-            val hand = b.lathe(g, listOf(
-                lp(-Y(0.675f), 0.013f * w, 0.008f * w),
-                lp(-Y(0.657f), 0.026f * w, 0.014f * w),
-                lp(-Y(0.618f), 0.033f * w, 0.017f * w),
-                lp(-Y(0.565f), 0.034f * w, 0.018f * w),
-                lp(-Y(0.52f), 0.029f * w, 0.016f * w),
-                lp(-Y(0.492f), 0.024f * w, 0.014f * w)
-            ), sxPos, shoulderY, stoop, skin, segments = 20)
-            hand.euler.x = foreBend; hand.euler.z = foreTilt
-            hand.swingAmp = 20f; hand.swingPhase = phase; hand.poseKind = 3
-            // jari pendek: pangkal tertanam jauh di dalam telapak,
-            // hanya ujungnya yang membentuk lekuk jari — tidak melayang
+            // Telapak tangan manusia: lebar 0,084 m, tebal 0,040 m,
+            // panjang pergelangan-ujung jari 0,17 m. Pangkal telapak
+            // (thenar) menebal di sisi jempol, punggung tangan melandai
+            // ke pangkal jari; bukan balok pipih seragam.
+            val handW = 0.042f * w
+            jointPart(b.lathe(g, listOf(
+                lp(-Y(0.408f), 0.016f * w, 0.010f * w),
+                lp(-Y(0.392f), 0.030f * w, 0.016f * w),
+                lp(-Y(0.360f), 0.038f * w, 0.019f * w),
+                lp(-Y(0.318f), handW, 0.021f * w),
+                lp(-Y(0.278f), 0.040f * w, 0.022f * w),
+                lp(-Y(0.248f), 0.032f * w, 0.019f * w),
+                lp(-Y(0.228f), 0.026f * w, 0.016f * w)
+            ), sxPos, shoulderY, stoop, skin, segments = 22))
+            // bantalan pangkal jempol (thenar) + punggung tangan
+            val thenar = b.sphere(g, 0.026f * w, sxPos, shoulderY, stoop, skin,
+                sx = 0.78f, sy = 1.55f, sz = 0.72f, segW = 14, segH = 10)
+            thenar.pivotOffset.set(-side * 0.020f * w, -Y(0.300f), 0.004f)
+            jointPart(thenar)
+            val handBack = b.sphere(g, 0.030f * w, sxPos, shoulderY, stoop, skin,
+                sx = 1.22f, sy = 1.35f, sz = 0.55f, segW = 14, segH = 10)
+            handBack.pivotOffset.set(0f, -Y(0.322f), -0.006f)
+            jointPart(handBack)
+            // Empat jari terbaca: pangkal tertanam di telapak, ruas
+            // menebal di buku jari, ujung membulat; panjang berbeda
+            // (tengah terpanjang, kelingking terpendek) dan sedikit
+            // merapat natural, tidak sejajar kaku seperti sisir.
+            val fingerLens = listOf(0.072f, 0.082f, 0.078f, 0.060f)
             for (f in 0 until 4) {
-                val fx = (f - 1.5f) * 0.0142f * w
-                val tipY = 0.678f - (if (f == 0 || f == 3) 0.011f else 0f)
-                val finger = b.lathe(g, listOf(
-                    lp(-Y(tipY), 0.0045f * w, 0.0045f * w, 0f, fx),
-                    lp(-Y(tipY - 0.016f), 0.0082f * w, 0.0078f * w, 0f, fx),
-                    lp(-Y(0.632f), 0.0086f * w, 0.0082f * w, 0f, fx),
-                    lp(-Y(0.592f), 0.0082f * w, 0.0078f * w, 0f, fx)
-                ), sxPos, shoulderY, stoop, skin, segments = 12)
-                finger.euler.x = foreBend; finger.euler.z = foreTilt
-                finger.swingAmp = 20f; finger.swingPhase = phase; finger.poseKind = 3
+                // urutan dari sisi jempol ke kelingking
+                val fx = -side * (1.5f - f) * 0.0175f * w
+                val tipY = 0.338f + fingerLens[f]
+                val knuckleY = 0.338f + fingerLens[f] * 0.45f
+                jointPart(b.lathe(g, listOf(
+                    lp(-Y(tipY), 0.0052f * w, 0.0050f * w, 0.001f, fx),
+                    lp(-Y(tipY - 0.014f), 0.0090f * w, 0.0086f * w, 0.001f, fx),
+                    lp(-Y(knuckleY), 0.0102f * w, 0.0096f * w, 0f, fx),
+                    lp(-Y(0.340f), 0.0106f * w, 0.0100f * w, 0f, fx),
+                    lp(-Y(0.308f), 0.0098f * w, 0.0094f * w, 0f, fx)
+                ), sxPos, shoulderY, stoop, skin, segments = 12))
+                // kuku kecil di ujung jari (detail dekat)
+                val nail = b.sphere(g, 0.0072f * w, sxPos, shoulderY, stoop,
+                    col(0xD9B8A6), sx = 0.92f, sy = 1.25f, sz = 0.38f,
+                    segW = 10, segH = 8)
+                nail.pivotOffset.set(fx, -Y(tipY - 0.010f), -0.006f)
+                nail.detailLevel = 2
+                jointPart(nail)
             }
-            // jempol menempel sisi dalam telapak, pangkal tertanam
-            val thumb = b.lathe(g, listOf(
-                lp(-Y(0.63f), 0.0048f * w, 0.0048f * w, 0.004f, -side * 0.036f),
-                lp(-Y(0.603f), 0.0092f * w, 0.0088f * w, 0.003f, -side * 0.033f),
-                lp(-Y(0.562f), 0.0096f * w, 0.0092f * w, 0.001f, -side * 0.027f),
-                lp(-Y(0.528f), 0.0088f * w, 0.0084f * w, 0f, -side * 0.020f)
-            ), sxPos, shoulderY, stoop, skin, segments = 12)
-            thumb.euler.x = foreBend; thumb.euler.z = foreTilt
-            thumb.swingAmp = 20f; thumb.swingPhase = phase; thumb.poseKind = 3
-            // Benda di tangan mengikuti pivot bahu + euler lengan bawah yang
-            // sama, jadi tidak pernah terpisah dari telapak saat jalan/duduk.
+            // Jempol: pangkal di thenar, miring ke depan-dalam seperti
+            // jempol manusia saat tangan rileks, ujung setinggi pangkal
+            // jari telunjuk; bukan tongkat sejajar jari lain.
+            jointPart(b.lathe(g, listOf(
+                lp(-Y(0.368f), 0.0056f * w, 0.0054f * w, 0.016f, -side * 0.040f * w),
+                lp(-Y(0.348f), 0.0100f * w, 0.0096f * w, 0.014f, -side * 0.038f * w),
+                lp(-Y(0.315f), 0.0114f * w, 0.0108f * w, 0.009f, -side * 0.033f * w),
+                lp(-Y(0.282f), 0.0108f * w, 0.0102f * w, 0.004f, -side * 0.027f * w),
+                lp(-Y(0.258f), 0.0094f * w, 0.0090f * w, 0f, -side * 0.021f * w)
+            ), sxPos, shoulderY, stoop, skin, segments = 14))
+            // Benda di tangan mengikuti sendi siku yang sama, jadi tidak
+            // pernah terpisah dari telapak saat jalan/duduk.
             if (poseVariant == 1 && side > 0) {
                 val phone = b.box(g, 0.078f, 0.155f, 0.018f, sxPos, shoulderY, stoop,
                     col(0x1B1E24), gloss = true)
-                phone.pivotOffset.set(0f, -Y(0.635f), 0.028f)
-                phone.euler.x = foreBend; phone.euler.z = foreTilt
-                phone.swingAmp = 20f; phone.swingPhase = phase; phone.poseKind = 3
+                phone.pivotOffset.set(0f, -Y(0.365f), 0.028f)
                 phone.detailLevel = 1
+                jointPart(phone)
                 val screen = b.box(g, 0.066f, 0.138f, 0.006f, sxPos, shoulderY, stoop,
                     col(0x9FD8E8), emissive = true)
-                screen.pivotOffset.set(0f, -Y(0.635f), 0.040f)
-                screen.euler.x = foreBend; screen.euler.z = foreTilt
-                screen.swingAmp = 20f; screen.swingPhase = phase; screen.poseKind = 3
+                screen.pivotOffset.set(0f, -Y(0.365f), 0.040f)
                 screen.detailLevel = 1
+                jointPart(screen)
             }
             if (poseVariant == 3 && side > 0) {
                 val cup = b.cylinder(g, 0.037f, 0.095f, sxPos, shoulderY, stoop,
                     col(0xE8E0C8), divisions = 12)
-                cup.pivotOffset.set(0f, -Y(0.640f), 0.030f)
-                cup.euler.x = foreBend; cup.euler.z = foreTilt
-                cup.swingAmp = 20f; cup.swingPhase = phase; cup.poseKind = 3
+                cup.pivotOffset.set(0f, -Y(0.370f), 0.030f)
                 cup.detailLevel = 1
+                jointPart(cup)
                 val lid = b.cylinder(g, 0.039f, 0.018f, sxPos, shoulderY, stoop,
                     Palette.ORANGE, divisions = 12)
-                lid.pivotOffset.set(0f, -Y(0.592f), 0.030f)
-                lid.euler.x = foreBend; lid.euler.z = foreTilt
-                lid.swingAmp = 20f; lid.swingPhase = phase; lid.poseKind = 3
+                lid.pivotOffset.set(0f, -Y(0.322f), 0.030f)
                 lid.detailLevel = 1
+                jointPart(lid)
             }
         }
 

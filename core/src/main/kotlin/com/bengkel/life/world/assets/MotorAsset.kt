@@ -299,11 +299,23 @@ object MotorAsset {
                 elbow = Vector3(side * 0.275f, hipY + 0.18f, seatZ + 0.34f)
                 hand = Vector3(side * 0.29f, 1.09f, 0.41f)
             }
-            b.tube(g, shoulder, elbow, 0.052f, look.jacket)
-            b.sphere(g, 0.048f, elbow.x, elbow.y, elbow.z, look.jacket, segW = 12, segH = 10)
-            b.tube(g, elbow, hand, 0.042f, look.jacket)
-            b.sphere(g, 0.045f, hand.x, hand.y, hand.z, col(0x2A2A2C),
-                sx = 0.85f, sy = 1.15f, segW = 12, segH = 10)
+            b.tube(g, shoulder, elbow, 0.050f, look.jacket)
+            b.sphere(g, 0.046f, elbow.x, elbow.y, elbow.z, look.jacket, segW = 12, segH = 10)
+            b.tube(g, elbow, hand, 0.040f, look.jacket)
+            // Sarung tangan berbentuk tangan menggenggam grip/behel:
+            // telapak + empat jari melengkung + jempol, bukan bola.
+            val glove = col(0x2A2A2C)
+            b.sphere(g, 0.042f, hand.x, hand.y + 0.012f, hand.z - 0.012f, glove,
+                sx = 0.95f, sy = 0.78f, sz = 1.25f, segW = 14, segH = 10)
+            for (f in 0 until 4) {
+                val fx = hand.x + (f - 1.5f) * 0.017f
+                b.capsule(g, 0.0095f, 0.045f, fx, hand.y - 0.018f, hand.z + 0.018f,
+                    glove, rx = 55f)
+                b.capsule(g, 0.0088f, 0.034f, fx, hand.y - 0.040f, hand.z - 0.004f,
+                    glove, rx = 115f)
+            }
+            b.capsule(g, 0.0105f, 0.052f, hand.x - side * 0.038f,
+                hand.y - 0.006f, hand.z + 0.020f, glove, rx = 40f, rz = side * 35f)
         }
 
         // kaki ramping: paha ke depan, lutut, betis ke pijakan, sepatu

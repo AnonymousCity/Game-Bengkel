@@ -42,7 +42,8 @@ enum class ServiceTaskStatus {
  * di WorkshopWorld3D; transisi sahnya divalidasi [CustomerFlow].
  */
 enum class CustomerPhase(val label: String) {
-    ARRIVING("datang"),
+    /** Masuk bengkel menuju bay servis / petak parkir dalam. */
+    ARRIVING("masuk bengkel"),
     EXITING_VEHICLE("turun dari kendaraan"),
     TO_CASHIER_EXPLAIN("ke kasir"),
     AT_CASHIER_EXPLAIN("menjelaskan servis"),
@@ -137,8 +138,15 @@ data class CustomerOrder(
     var status: ServiceTaskStatus = ServiceTaskStatus.WAITING_IN_QUEUE,
     var progressSeconds: Float = 0f,
     var patience: Float = 100f,
-    /** Fase fisik pelanggan (v10); order baru mulai dari ARRIVING. */
+    /** Fase fisik pelanggan; order baru masuk bengkel (v13 revisi). */
     var phase: CustomerPhase = CustomerPhase.ARRIVING,
+    /**
+     * Kendaraan sudah berhenti di bay servis utama (diatur manajer
+     * aktor). Servis hanya boleh dimulai bila true, supaya kendaraan
+     * yang masih parkir menunggu / sedang pindah ke bay tidak bisa
+     * diservis dari petak parkir.
+     */
+    var vehicleInBay: Boolean = false,
     /** true bila servis dikerjakan karyawan (pemain tidak terkunci). */
     var servicedByEmployee: Boolean = false
 ) {

@@ -47,13 +47,13 @@ object CustomerLayout {
     const val CHAIR_YAW = 180f
 
     /**
-     * Slot kendaraan: 0 = bay lift, 1-2 = antrean dalam barat,
-     * 3-4 = parkir halaman timur/barat, 5 = antrean dalam timur
-     * (x 7,8; bebas kasir/kantin di z>=2,7 dan balancer di baratnya),
-     * 6 = bay servis kedua WORKSHOP_LUAS (x -6,75; di belakang slot 2,
-     * bebas rak barat & stand mesin). Slot 5-6 hanya terpakai saat
-     * antrean naik ke 7 (WORKSHOP_LUAS); untuk 5 slot pertama perilakunya
-     * persis v10.
+     * Slot kendaraan v13 revisi (semua DI DALAM bengkel):
+     * 0 = bay servis utama, 6 = bay 2 WORKSHOP_LUAS, sisanya petak
+     * parkir menunggu: 5 = kanan/timur tengah (x 7,8; bebas kasir,
+     * kantin, balancer), 1-2 = barat, 7 = kanan/timur belakang
+     * (petak tambahan WORKSHOP_LUAS; kompresor digeser ke pojok).
+     * Slot 3-4 halaman lama tidak dipakai lagi: tidak ada kendaraan
+     * pelanggan yang antre/parkir di luar bengkel.
      */
     data class Slot(val x: Float, val z: Float, val yaw: Float)
     val SLOTS = listOf(
@@ -63,8 +63,13 @@ object CustomerLayout {
         Slot(13.8f, 8.9f, 90f),
         Slot(-13.8f, 8.9f, 90f),
         Slot(7.8f, -0.6f, 180f),
-        Slot(-6.75f, -3.7f, 180f)
+        Slot(-6.75f, -3.7f, 180f),
+        Slot(7.8f, -5.4f, 180f)
     )
+
+    /** Petak parkir menunggu berurutan pengisian (kanan dulu). */
+    fun parkingSlots(bay2Available: Boolean): List<Int> =
+        if (bay2Available) listOf(5, 1, 2, 7) else listOf(5, 1, 2)
 
     /** Rute kendaraan masuk dari jalan utama (timur, lajur barat) ke slot. */
     fun entryPath(slot: Int): List<Vector3> = when (slot) {
@@ -104,6 +109,14 @@ object CustomerLayout {
             Vector3(-3.3f, 0f, 4.5f), Vector3(-3.3f, 0f, -0.8f),
             Vector3(-6.75f, 0f, -3.7f)
         )
+        // Slot 7 timur-belakang: koridor x 5,5 di barat petak 5
+        // (bebas kendaraan parkir di petak 5), lalu masuk petak.
+        7 -> listOf(
+            Vector3(34f, 0f, 15.85f), Vector3(7f, 0f, 15.85f),
+            Vector3(2.5f, 0f, 12.6f), Vector3(2.5f, 0f, 8.6f),
+            Vector3(4.0f, 0f, 5.2f), Vector3(5.5f, 0f, 1.0f),
+            Vector3(5.5f, 0f, -3.6f), Vector3(7.8f, 0f, -5.4f)
+        )
         else -> listOf(
             Vector3(34f, 0f, 15.85f), Vector3(-6f, 0f, 15.85f),
             Vector3(-11.5f, 0f, 12.2f), Vector3(-13.8f, 0f, 8.9f)
@@ -141,6 +154,12 @@ object CustomerLayout {
             Vector3(-2.9f, 0f, 8.6f), Vector3(-2.9f, 0f, 11.5f),
             Vector3(2f, 0f, 12.15f), Vector3(36f, 0f, 12.15f)
         )
+        7 -> listOf(
+            Vector3(5.5f, 0f, -3.6f), Vector3(5.5f, 0f, 1.0f),
+            Vector3(4.0f, 0f, 5.2f), Vector3(2.5f, 0f, 8.6f),
+            Vector3(2.5f, 0f, 11.8f), Vector3(5f, 0f, 12.15f),
+            Vector3(36f, 0f, 12.15f)
+        )
         else -> listOf(
             Vector3(-11.5f, 0f, 12.15f), Vector3(36f, 0f, 12.15f)
         )
@@ -163,6 +182,12 @@ object CustomerLayout {
                 Vector3(7.8f, 0f, 1.0f), Vector3(5.8f, 0f, 4.2f),
                 Vector3(1.5f, 0f, 5.6f), Vector3(0f, 0f, 3.5f),
                 Vector3(target.x, 0f, target.z)
+            )
+            // Timur-belakang (7) -> bay utama lewat koridor x 5,5.
+            to == 0 && from == 7 -> listOf(
+                Vector3(5.5f, 0f, -3.6f), Vector3(5.5f, 0f, 1.0f),
+                Vector3(4.0f, 0f, 5.2f), Vector3(1.5f, 0f, 5.6f),
+                Vector3(0f, 0f, 3.5f), Vector3(target.x, 0f, target.z)
             )
             to == 0 -> listOf(
                 Vector3(-3.2f, 0f, 6.8f), Vector3(0f, 0f, 6.2f),
@@ -240,6 +265,11 @@ object CustomerLayout {
             5 -> listOf(
                 Vector3(5.6f, 0f, 2.8f), Vector3(5.2f, 0f, 6.2f)
             )
+            // Slot 7: pintu barat, koridor x 5,2 ke kasir.
+            7 -> listOf(
+                Vector3(5.6f, 0f, -3.8f), Vector3(5.2f, 0f, 1.0f),
+                Vector3(5.2f, 0f, 6.2f)
+            )
             // Slot 6 bay 2: pintu barat, memutari buritan ke timur slot
             // antrean barat, lalu koridor tengah ke kasir.
             6 -> listOf(
@@ -314,9 +344,18 @@ private class CustomerActor(
     val person: AssetGroup,
     val door: AssetGroup?
 ) {
-    var slot: Int = 0
+    /** Slot di dalam bengkel (0 bay / 6 bay 2 / petak parkir); -1 = belum dapat petak. */
+    var slot: Int = -1
+    /** Sedang pindah petak parkir/bay 2 -> bay utama (mengemudi sendiri). */
+    var repositioning: Boolean = false
+    var repositionFrom: Int = -1
+    /** Restore duduk: kendaraan ditempatkan langsung di petaknya. */
+    var restoredSeated: Boolean = false
+    /** Tidak ada kendaraan lain yang sedang bergerak di dalam. */
+    var movementClear: Boolean = true
+    var idleAccum: Float = 0f
     var chairIndex: Int = -1
-    /** Geser duduk bila kursi berbagi (pelanggan ke-6/7, antrean 7). */
+    /** Geser duduk bila kursi berbagi (pelanggan ke-6). */
     var seatOffsetX: Float = 0f
     var timer: Float = 0f
     var doorOpen: Float = 0f
@@ -335,7 +374,7 @@ private class CustomerActor(
  * masuk dari jalan, turun, kasir (jelaskan), duduk menunggu, servis
  * (lift naik + percikan alat), kasir (bayar), kembali, pergi.
  *
- * Biaya: maks 7 aktor (batas antrean WORKSHOP_LUAS; 5 tanpa upgrade),
+ * Biaya: maks 6 aktor (WORKSHOP_LUAS; 4 tanpa upgrade),
  * grup dinamis biasa dengan LOD
  * v8; tidak ada aktor sama sekali sebelum pelanggan pertama datang
  * (garasi awal kosong).
@@ -349,6 +388,15 @@ class CustomerActorManager(
     private val chairOwners = IntArray(CustomerLayout.CHAIRS.size) { -1 }
     private var cashierOwnerId: Int = -1
     private var elapsed: Float = 0f
+
+    /** Bay 2 (WORKSHOP_LUAS) terbeli: dua kendaraan boleh di dalam. */
+    var bay2Available: Boolean = false
+
+    /** Id pelanggan yang kendaraannya selesai keluar (gerbang v13). */
+    private val exitedIds = mutableListOf<Int>()
+    fun consumeExitedIds(): List<Int> {
+        val out = exitedIds.toList(); exitedIds.clear(); return out
+    }
 
     // Efek servis: percikan + kunci inggris berputar di sisi kendaraan.
     private val sparkGroup: AssetGroup
@@ -412,7 +460,7 @@ class CustomerActorManager(
         return presets[idx]
     }
 
-    private fun createActor(order: CustomerOrder, slot: Int): CustomerActor {
+    private fun createActor(order: CustomerOrder): CustomerActor {
         val vehicle: AssetGroup
         var door: AssetGroup? = null
         if (order.vehicleType == VehicleType.MOBIL) {
@@ -445,7 +493,6 @@ class CustomerActorManager(
         dynamicGroups.add(person)
 
         val actor = CustomerActor(order, vehicle, person, door)
-        actor.slot = slot
         actors[order.id] = actor
         placeRestored(actor)
         return actor
@@ -454,48 +501,59 @@ class CustomerActorManager(
     /** Posisikan aktor baru sesuai fase order (spawn baru / restore save). */
     private fun placeRestored(actor: CustomerActor) {
         val order = actor.order
-        val slot = CustomerLayout.SLOTS[actor.slot]
         when (order.phase) {
-            CustomerPhase.ARRIVING -> {
-                val path = CustomerLayout.entryPath(actor.slot)
-                val start = path.first()
-                actor.vehicle.place(start.x, 0.10f, start.z, -90f)
-                actor.vehicleMover.setPath(path.drop(1), vehicleSpeed(actor, inside = false), slot.yaw)
-                hidePerson(actor)
-            }
             CustomerPhase.WAITING_SEATED, CustomerPhase.IN_SERVICE,
             CustomerPhase.TO_CASHIER_PAY -> {
-                actor.vehicle.place(slot.x, 0.10f, slot.z, slot.yaw)
+                // Sudah menjelaskan servis: orang duduk menunggu,
+                // kendaraan ditempatkan update() di bay/petak sesuai
+                // urutan FIFO (tidak menumpuk di satu titik).
+                actor.restoredSeated = true
+                actor.vehicle.scaleFactor = 0.001f
+                actor.vehicle.place(54f, 0.10f, 15.85f, -90f)
                 seatPerson(actor, instant = true)
-                if (order.phase == CustomerPhase.TO_CASHIER_PAY) {
-                    // Bangkit lalu jalan ke kasir membayar.
-                    actor.timer = 0f
-                }
-            }
-            CustomerPhase.AT_CASHIER_PAY, CustomerPhase.AT_CASHIER_EXPLAIN -> {
-                actor.vehicle.place(slot.x, 0.10f, slot.z, slot.yaw)
-                showPersonAt(actor, CustomerLayout.CASHIER_STAND, 90f)
-                cashierOwnerId = order.id
-                actor.timer = 3.6f
+                if (order.phase == CustomerPhase.TO_CASHIER_PAY) actor.timer = 0f
             }
             else -> {
-                // Fase jalan kaki lain: mulai lagi dari pintu kendaraan.
-                actor.vehicle.place(slot.x, 0.10f, slot.z, slot.yaw)
-                val door = CustomerLayout.doorPoint(actor.slot, order.vehicleType)
-                showPersonAt(actor, door, slot.yaw)
-                order.phase = CustomerPhase.EXITING_VEHICLE
-                actor.timer = 0.4f
+                // Baru datang / belum menjelaskan: ditahan tak terlihat
+                // sampai petak bebas dan jalur masuk kosong, lalu masuk
+                // satu per satu. Tidak ada deretan antre di luar.
+                order.phase = CustomerPhase.ARRIVING
+                actor.vehicle.scaleFactor = 0.001f
+                actor.vehicle.place(54f, 0.10f, 15.85f, -90f)
+                actor.personVisible = false
+                actor.person.scaleFactor = 0.001f
             }
         }
         actor.restored = true
         updateDoor(actor)
     }
 
-    private fun hidePerson(actor: CustomerActor) {
-        actor.personVisible = false
-        actor.person.scaleFactor = 0.001f
-        actor.person.poseSit = 0f
-        actor.person.update(elapsed, 0f, 0f)
+    /**
+     * v13: orang duduk TERLIHAT di kendaraannya selama kendaraan
+     * bergerak/parkir antre — di jok motor atau kursi sopir mobil.
+     * Dulu orang disembunyikan (skala 0,001) selama ARRIVING/LEAVING
+     * sehingga motor terlihat jalan sendiri tanpa pengendara.
+     */
+    private fun ridePerson(actor: CustomerActor) {
+        val v = actor.vehicle
+        val (lx, seatY, lz) = if (actor.order.vehicleType == VehicleType.MOBIL) {
+            Triple(0.38f, 0.55f, -0.10f)
+        } else {
+            Triple(0f, 0.78f, -0.25f)
+        }
+        val rad = Math.toRadians(v.yawDeg.toDouble())
+        actor.personVisible = true
+        actor.person.scaleFactor = 1f
+        actor.person.poseSit = 1f
+        actor.person.position.set(
+            v.position.x + (lx * cos(rad) + lz * sin(rad)).toFloat(),
+            v.position.y + seatY - 0.92f,
+            v.position.z + (-lx * sin(rad) + lz * cos(rad)).toFloat()
+        )
+        actor.person.yawDeg = v.yawDeg
+        // Transformasi hanya dihitung ulang saat kendaraan bergerak;
+        // antre parkir diam tidak membebani CPU tiap frame.
+        if (actor.vehicleMover.active) actor.person.update(elapsed, 0f, 0f)
     }
 
     private fun showPersonAt(actor: CustomerActor, pos: Vector3, yaw: Float) {
@@ -539,7 +597,7 @@ class CustomerActorManager(
     }
 
     private fun vehicleSpeed(actor: CustomerActor, inside: Boolean): Float =
-        if (inside) 2.1f else 5.2f
+        if (inside) 2.8f else 7.5f
 
     private fun updateDoor(actor: CustomerActor) {
         val door = actor.door ?: return
@@ -570,6 +628,15 @@ class CustomerActorManager(
     /**
      * Sinkronkan aktor dengan daftar order (terdepan dulu: aktif lalu
      * antrean) dan majukan semua fase. Dipanggil tiap frame gameplay.
+     *
+     * v13 revisi FIFO + parkir dalam: pelanggan masuk satu per satu
+     * ke bay (terdepan), bay 2 (kedua, bila terbeli), atau petak
+     * parkir kosong berikutnya; turun, ke kasir, duduk menunggu.
+     * Saat bay bebas dan kendaraan sebelumnya sudah keluar, giliran
+     * terdepan bangkit dan mengemudi dari petaknya ke bay. Hanya satu
+     * kendaraan bergerak di dalam bengkel pada satu waktu. Petak
+     * penuh = aktor ditahan tak terlihat (spawn logika juga ditahan
+     * kapasitas), tidak ada antrean kendaraan di luar.
      */
     fun update(
         delta: Float,
@@ -580,45 +647,98 @@ class CustomerActorManager(
         elapsed += dt
         val knownIds = orderedOrders.map { it.id }.toSet()
 
-        // Buat aktor untuk order baru / restore.
+        // Penghalang keluar: aktor yang sudah tidak di daftar order
+        // (sudah bayar / kesabaran habis) tetapi kendaraannya belum
+        // selesai keluar. Selama ada, bay belum boleh diisi lagi.
+        val exitBlocker = actors.values.any {
+            it.order.id !in knownIds && it.order.phase != CustomerPhase.DONE &&
+                it.slot >= 0
+        }
+        fun occupiedSlots(): Set<Int> = actors.values
+            .filter { it.slot >= 0 && it.order.phase != CustomerPhase.DONE }
+            .map { it.slot }.toSet()
+        fun anyVehicleMoving(except: CustomerActor? = null): Boolean =
+            actors.values.any { it !== except && it.vehicleMover.active }
+
         orderedOrders.forEachIndexed { index, order ->
-            val slot = index.coerceAtMost(CustomerLayout.SLOTS.lastIndex)
-            val existing = actors[order.id]
-            if (existing == null) {
-                createActor(order, slot)
-            } else if (existing.slot != slot &&
-                (order.phase == CustomerPhase.WAITING_SEATED ||
-                    order.phase == CustomerPhase.TO_SEAT ||
-                    order.phase == CustomerPhase.AT_CASHIER_EXPLAIN)
+            val actor = actors[order.id] ?: createActor(order)
+            actor.movementClear = !anyVehicleMoving(actor)
+
+            if (actor.slot < 0) {
+                val occupied = occupiedSlots()
+                val desired = when {
+                    activeOrder == null && index == 0 && !exitBlocker && 0 !in occupied -> 0
+                    bay2Available && index == 1 && 6 !in occupied -> 6
+                    else -> CustomerLayout.parkingSlots(bay2Available)
+                        .firstOrNull { it !in occupied }
+                }
+                if (desired != null) {
+                    if (actor.restoredSeated) {
+                        actor.slot = desired
+                        val slot = CustomerLayout.SLOTS[desired]
+                        actor.vehicle.scaleFactor = 1f
+                        actor.vehicle.place(slot.x, 0.10f, slot.z, slot.yaw)
+                        order.vehicleInBay = desired == 0
+                        updateDoor(actor)
+                    } else if (order.phase == CustomerPhase.ARRIVING &&
+                        !anyVehicleMoving(actor)
+                    ) {
+                        // Masuk satu per satu dari jalan ke petaknya.
+                        actor.slot = desired
+                        val path = CustomerLayout.entryPath(desired)
+                        val start = path.first()
+                        actor.vehicle.scaleFactor = 1f
+                        actor.vehicle.place(start.x, 0.10f, start.z, -90f)
+                        actor.vehicleMover.setPath(
+                            path.drop(1), vehicleSpeed(actor, inside = false),
+                            CustomerLayout.SLOTS[desired].yaw
+                        )
+                        ridePerson(actor)
+                    }
+                }
+            }
+
+            // Giliran terdepan pindah parkir/bay2 -> bay utama setelah
+            // kendaraan sebelumnya benar-benar keluar (gerbang keluar).
+            if (activeOrder == null && index == 0 && actor.slot > 0 &&
+                !exitBlocker && !anyVehicleMoving(actor) &&
+                order.phase == CustomerPhase.WAITING_SEATED && !actor.repositioning
             ) {
-                // Antrean maju: kendaraan pindah ke slot yang lebih depan
-                // setelah kendaraan sebelumnya benar-benar pergi.
-                val aisleBusy = actors.values.any {
-                    it !== existing && it.vehicleMover.active &&
-                        it.order.phase == CustomerPhase.LEAVING
-                }
-                if (!aisleBusy) {
-                    val from = existing.slot
-                    existing.slot = slot
-                    existing.vehicleMover.setPath(
-                        CustomerLayout.slotMovePath(from, slot),
-                        vehicleSpeed(existing, inside = true),
-                        CustomerLayout.SLOTS[slot].yaw
-                    )
-                }
+                actor.repositioning = true
+                actor.repositionFrom = actor.slot
+                order.vehicleInBay = false
+                CustomerFlow.advanceTo(order, CustomerPhase.TO_VEHICLE)
+                actor.timer = 0f
             }
         }
 
-        // Order yang hilang dari daftar (sudah bayar / pergi karena
-        // kesabaran habis): aktornya menyelesaikan jalan pulang.
+        // Order yang hilang dari daftar (sudah bayar / kesabaran habis):
+        // aktornya menyelesaikan jalan pulang tertib dari petaknya.
         for (actor in actors.values.toList()) {
             if (actor.order.id !in knownIds) {
+                actor.movementClear = !anyVehicleMoving(actor)
                 when (actor.order.phase) {
-                    CustomerPhase.DONE -> removeActor(actor)
+                    CustomerPhase.DONE -> {
+                        exitedIds += actor.order.id
+                        removeActor(actor)
+                    }
+                    CustomerPhase.ARRIVING -> {
+                        if (actor.slot < 0) {
+                            // Belum sempat masuk: hilang tanpa jejak.
+                            exitedIds += actor.order.id
+                            removeActor(actor)
+                        } else {
+                            // Selesaikan parkir dulu, lalu pulang.
+                            actor.unpaidLeave = true
+                            updateActor(actor, dt, activeOrder)
+                        }
+                    }
                     CustomerPhase.TO_VEHICLE, CustomerPhase.ENTERING_VEHICLE,
-                    CustomerPhase.LEAVING -> updateActor(actor, dt, activeOrder)
+                    CustomerPhase.LEAVING, CustomerPhase.EXITING_VEHICLE ->
+                        updateActor(actor, dt, activeOrder)
                     else -> {
-                        // Pergi tanpa servis (kesabaran habis / tutup).
+                        // Pergi tanpa servis dari dalam (kesabaran habis
+                        // saat duduk parkir menunggu / di kasir).
                         actor.unpaidLeave = true
                         if (cashierOwnerId == actor.order.id) cashierOwnerId = -1
                         actor.order.phase = CustomerPhase.TO_VEHICLE
@@ -630,7 +750,10 @@ class CustomerActorManager(
         }
 
         for (actor in actors.values.toList()) {
-            if (actor.order.id in knownIds) updateActor(actor, dt, activeOrder)
+            if (actor.order.id in knownIds) {
+                actor.movementClear = !anyVehicleMoving(actor)
+                updateActor(actor, dt, activeOrder)
+            }
         }
 
         updateServiceFx(activeOrder)
@@ -638,12 +761,12 @@ class CustomerActorManager(
 
     private fun walkTo(actor: CustomerActor, target: Vector3, fromSlot: Int = actor.slot) {
         actor.personMover.setPath(
-            CustomerLayout.walkPath(fromSlot, target), 1.35f, null
+            CustomerLayout.walkPath(fromSlot, target), 1.8f, null
         )
     }
 
     private fun walkDirect(actor: CustomerActor, points: List<Vector3>, finalYaw: Float? = null) {
-        actor.personMover.setPath(points, 1.35f, finalYaw)
+        actor.personMover.setPath(points, 1.8f, finalYaw)
     }
 
     private fun updateActor(actor: CustomerActor, dt: Float, activeOrder: CustomerOrder?) {
@@ -663,26 +786,54 @@ class CustomerActorManager(
 
         when (order.phase) {
             CustomerPhase.ARRIVING -> {
-                if (!actor.vehicleMover.active) {
+                if (actor.slot < 0) {
+                    // Ditahan menunggu petak/jalur kosong: tak terlihat,
+                    // tidak antre di jalan/halaman.
+                    actor.vehicle.scaleFactor = 0.001f
+                    actor.personVisible = false
+                    actor.person.scaleFactor = 0.001f
+                } else {
+                    ridePerson(actor)
+                }
+                if (actor.slot >= 0 && !actor.vehicleMover.active) {
                     actor.vehicle.yawDeg = WaypointMover.approachYaw(
                         actor.vehicle.yawDeg, CustomerLayout.SLOTS[actor.slot].yaw, 120f * dt
                     )
                     if (abs(((actor.vehicle.yawDeg - CustomerLayout.SLOTS[actor.slot].yaw + 540f) % 360f) - 180f) < 4f) {
+                        order.vehicleInBay = actor.slot == 0
                         CustomerFlow.advanceTo(order, CustomerPhase.EXITING_VEHICLE)
-                        actor.timer = 1.15f
+                        actor.timer = 0.85f
                     }
                 }
             }
             CustomerPhase.EXITING_VEHICLE -> {
                 actor.doorOpen = (actor.doorOpen + dt * 2.2f).coerceAtMost(1f)
-                if (actor.timer < 0.75f && !actor.personVisible) {
+                if (actor.timer >= 0.75f) ridePerson(actor)
+                if (actor.timer < 0.75f && actor.person.poseSit > 0f) {
                     val door = CustomerLayout.doorPoint(actor.slot, order.vehicleType)
                     showPersonAt(actor, door, CustomerLayout.SLOTS[actor.slot].yaw + 90f)
                 }
                 if (actor.timer <= 0f) {
                     actor.doorOpen = 0f
-                    CustomerFlow.advanceTo(order, CustomerPhase.TO_CASHIER_EXPLAIN)
-                    walkTo(actor, cashierTargetFor(actor))
+                    if (actor.unpaidLeave) {
+                        CustomerFlow.advanceTo(order, CustomerPhase.TO_VEHICLE)
+                        actor.timer = 0f
+                    } else if (actor.repositioning) {
+                        // Selesai pindah ke bay: sudah menjelaskan servis
+                        // sebelumnya, langsung duduk menunggu lagi.
+                        actor.repositioning = false
+                        actor.repositionFrom = -1
+                        CustomerFlow.advanceTo(order, CustomerPhase.TO_SEAT)
+                        val chair = CustomerLayout.CHAIRS[claimChair(actor)]
+                        walkDirect(actor, listOf(
+                            Vector3(-2.9f, 0f, 2.6f), Vector3(0f, 0f, 6.3f),
+                            Vector3(chair.x + actor.seatOffsetX, 0f, 8.25f),
+                            Vector3(chair.x + actor.seatOffsetX, 0f, chair.z)
+                        ), CustomerLayout.CHAIR_YAW)
+                    } else {
+                        CustomerFlow.advanceTo(order, CustomerPhase.TO_CASHIER_EXPLAIN)
+                        walkTo(actor, cashierTargetFor(actor))
+                    }
                 }
             }
             CustomerPhase.TO_CASHIER_EXPLAIN -> {
@@ -711,7 +862,7 @@ class CustomerActorManager(
                 ) {
                     actor.person.yawDeg = WaypointMover.approachYaw(actor.person.yawDeg, 90f, 180f * dt)
                     CustomerFlow.advanceTo(order, CustomerPhase.AT_CASHIER_EXPLAIN)
-                    actor.timer = 3.6f
+                    actor.timer = 2.6f
                 }
             }
             CustomerPhase.AT_CASHIER_EXPLAIN -> {
@@ -744,14 +895,18 @@ class CustomerActorManager(
                 }
             }
             CustomerPhase.WAITING_SEATED -> {
-                seatPerson(actor, instant = true)
+                if (actor.person.poseSit < 1f || actor.idleAccum >= 0.12f) {
+                    seatPerson(actor, instant = true)
+                }
                 // Idle duduk: badan/kepala menoleh pelan bergantian arah
                 // (fase per pelanggan), tidak kaku menghadap lurus.
                 actor.person.yawDeg = CustomerLayout.CHAIR_YAW +
                     sin(elapsed * 0.42f + order.id * 1.7f) * 8f
             }
             CustomerPhase.IN_SERVICE -> {
-                seatPerson(actor, instant = true)
+                if (actor.person.poseSit < 1f || actor.idleAccum >= 0.12f) {
+                    seatPerson(actor, instant = true)
+                }
                 actor.person.yawDeg = CustomerLayout.CHAIR_YAW +
                     sin(elapsed * 0.35f + order.id * 2.3f) * 6f
                 // Lift: kendaraan naik di awal, turun menjelang selesai.
@@ -828,17 +983,35 @@ class CustomerActorManager(
             }
             CustomerPhase.ENTERING_VEHICLE -> {
                 actor.doorOpen = (actor.doorOpen + dt * 2.2f).coerceAtMost(1f)
-                if (actor.timer < 0.55f && actor.personVisible) hidePerson(actor)
-                if (actor.timer <= 0f) {
+                // Duduk di kendaraan sebelum kendaraan bergerak (v13:
+                // tidak ada lagi kendaraan jalan tanpa pengendara).
+                if (actor.timer < 0.55f) ridePerson(actor)
+                if (actor.timer <= 0f && !actor.movementClear) {
+                    // Satu kendaraan bergerak di dalam: tunggu jalur kosong.
+                    actor.timer = 0.15f
+                } else if (actor.timer <= 0f) {
                     actor.doorOpen = 0f
-                    CustomerFlow.advanceTo(order, CustomerPhase.LEAVING)
-                    actor.vehicleMover.setPath(
-                        CustomerLayout.exitPath(actor.slot),
-                        vehicleSpeed(actor, inside = true), -90f
-                    )
+                    if (actor.repositioning && actor.slot > 0) {
+                        // Pindah petak parkir/bay 2 -> bay utama.
+                        val from = actor.slot
+                        actor.slot = 0
+                        order.phase = CustomerPhase.ARRIVING
+                        actor.vehicleMover.setPath(
+                            CustomerLayout.slotMovePath(from, 0),
+                            vehicleSpeed(actor, inside = true),
+                            CustomerLayout.SLOTS[0].yaw
+                        )
+                    } else {
+                        CustomerFlow.advanceTo(order, CustomerPhase.LEAVING)
+                        actor.vehicleMover.setPath(
+                            CustomerLayout.exitPath(actor.slot.coerceAtLeast(0)),
+                            vehicleSpeed(actor, inside = true), 90f
+                        )
+                    }
                 }
             }
             CustomerPhase.LEAVING -> {
+                ridePerson(actor)
                 if (!actor.vehicleMover.active) {
                     CustomerFlow.advanceTo(order, CustomerPhase.DONE)
                 }
@@ -854,12 +1027,34 @@ class CustomerActorManager(
                 actor.person.position.y = 0.10f
             }
         }
-        if (actor.personVisible) {
+        // v13 hemat FPS: aktor yang diam (parkir menunggu / duduk
+        // menunggu) tidak dihitung ulang transformasinya tiap frame;
+        // cukup ~8x/detik untuk goyangan idle. Dulu semua aktor
+        // (5 kendaraan + 5 orang) diupdate penuh tiap frame dan FPS
+        // jatuh ke 15 saat antrean penuh di HP pengguna.
+        actor.idleAccum += dt
+        val personBusy = personSpeed > 0f ||
+            order.phase == CustomerPhase.TO_SEAT ||
+            order.phase == CustomerPhase.TO_CASHIER_PAY ||
+            order.phase == CustomerPhase.TO_VEHICLE ||
+            order.phase == CustomerPhase.EXITING_VEHICLE ||
+            order.phase == CustomerPhase.ENTERING_VEHICLE
+        if (actor.personVisible && (personBusy || actor.idleAccum >= 0.12f)) {
             val swing = if (personSpeed > 0f) 0.85f else 0.06f
-            actor.person.update(elapsed * 1.15f, swing, 0f)
+            if (
+                order.phase != CustomerPhase.ARRIVING &&
+                order.phase != CustomerPhase.LEAVING
+            ) {
+                actor.person.update(elapsed * 1.15f, swing, 0f)
+            }
         }
-        actor.vehicle.update(elapsed, 0f, actor.wheelSpin)
-        updateDoor(actor)
+        val vehicleBusy = actor.vehicleMover.active ||
+            order.phase == CustomerPhase.IN_SERVICE || actor.liftY > 0.001f
+        if (vehicleBusy || actor.idleAccum >= 0.12f) {
+            actor.vehicle.update(elapsed, 0f, actor.wheelSpin)
+            updateDoor(actor)
+        }
+        if (actor.idleAccum >= 0.12f) actor.idleAccum = 0f
     }
 
     private fun cashierTargetFor(actor: CustomerActor): Vector3 =

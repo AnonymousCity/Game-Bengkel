@@ -179,3 +179,30 @@ supaya teksturnya berulang mengikuti ukuran.
   kunci save baru `money` (save_version 12), kunci lama dibersihkan.
 - Meja kasir dan alur bayar di kasir tetap ada; yang dihapus hanya
   pemisahan saldonya.
+
+## Update v13 (revisi): parkir dalam + tangan NPC
+
+- Antrean pelanggan tidak lagi di luar bengkel: kendaraan masuk satu
+  per satu ke bay servis (giliran terdepan), bay 2 (WORKSHOP_LUAS),
+  atau petak parkir dalam bergaris (kanan 2 petak, barat 2 petak,
+  papan "AREA PARKIR PELANGGAN"); pengemudi turun, ke kasir, duduk
+  menunggu. Giliran berikutnya mengemudi dari petaknya ke bay setelah
+  kendaraan sebelumnya keluar. Kapasitas dasar 4 kendaraan
+  (bay + 3 parkir), WORKSHOP_LUAS 6 (bay + bay 2 + 4 parkir); penuh =
+  pelanggan baru ditahan spawn, tidak ada deretan di luar.
+- Tangan NPC diperbaiki menyeluruh: lengan bawah kini berputar dari
+  sendi siku sejati (`AssetPart.jointOffset/jointEuler`, poseKind 4),
+  bukan dari bahu (penyebab lengan terlihat seperti papan panjang).
+  Telapak proporsional dengan bantalan jempol, empat jari berbeda
+  panjang dengan buku jari + kuku, jempol miring natural; sarung
+  tangan pengendara motor menggenggam grip dengan jari melengkung.
+- Riset aset eksternal (22 Des 2026): Quaternius (banyak pack CC0,
+  mis. Ultimate Animated Character Pack, Universal Base Characters,
+  Modular Men/Women) dan Kenney (CC0, Mini/Blocky Characters) memang
+  gratis untuk komersial, tetapi tidak dipakai: Kenney bergaya
+  blocky/chibi (bertentangan dengan proporsi realistis yang diminta),
+  model Quaternius ber-rig glTF/FBX sedangkan LibGDX inti tidak punya
+  loader glTF/skinning (perlu dependensi + pipeline animasi baru),
+  dan tidak ada varian hijab/peci/batik Paman/kasir serta pose
+  duduk/naik-motor khas game ini. Model prosedural original
+  dipertahankan dan diperbaiki; tidak ada aset eksternal di APK.

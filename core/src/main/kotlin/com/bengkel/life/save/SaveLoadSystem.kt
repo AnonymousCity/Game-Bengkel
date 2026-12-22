@@ -73,7 +73,7 @@ class SaveLoadSystem(
     private val prefsName: String = "bengkel_life_simulator_save_v1"
 ) {
     companion object {
-        const val CURRENT_SAVE_VERSION = 12
+        const val CURRENT_SAVE_VERSION = 13
     }
 
     /** Posisi pemain dari load terakhir (SPAWN untuk save lama tanpa posisi). */
@@ -376,15 +376,22 @@ class SaveLoadSystem(
                     }
                     order
                 }
-                // Kapasitas mengikuti fasilitas WORKSHOP_LUAS (7) / dasar (5).
-                .take(serviceSystem.maxQueueCapacity - if (active != null) 1 else 0)
+                // Save lama bisa berisi 5/7 kendaraan; overflow
+                // dipertahankan dan ditahan aktor sampai petak bebas.
+                .take(7 - if (active != null) 1 else 0)
             val maxId = (queued.map { it.id } + listOfNotNull(active?.id)).maxOrNull() ?: 0
             val nextId = maxOf(safeInt(p, "next_order_id", maxId + 1), maxId + 1, 1)
                 .coerceAtMost(1_000_000)
             // Fase fisik pelanggan dipulihkan ke titik aman (v10):
             // aktor dibangun ulang dari fase ini, tidak soft-lock.
             active?.let { it.phase = CustomerFlow.restoredPhase(it, isActive = true) }
-            queued.forEach { it.phase = CustomerFlow.restoredPhase(it, isActive = false) }
+            queued.forEachIndexed { index, order ->
+                // Antrean dipulihkan duduk/parkir di dalam bengkel.
+                order.phase = CustomerFlow.restoredPhase(
+                    order, isActive = false,
+                    queueIndex = if (active != null) index + 1 else index
+                )
+            }
             serviceSystem.restoreOrders(queued, active, nextId)
         }
 
@@ -526,6 +533,8 @@ class SaveLoadSystem(
                 status = status,
                 progressSeconds = progress.coerceIn(0f, service.workDurationSec * 3f),
                 patience = patience.coerceIn(0f, 100f),
+                // Save v13 awal memakai QUEUED_OUTSIDE (antre di luar);
+                // kini pelanggan masuk parkir di dalam.
                 phase = CustomerPhase.entries.find { it.name == f.getOrNull(13)?.trim() }
                     ?: CustomerPhase.ARRIVING,
                 servicedByEmployee = f.getOrNull(14)?.trim() == "1"

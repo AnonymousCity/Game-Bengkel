@@ -14,8 +14,13 @@ import com.bengkel.life.ui.fmtRp
 object CustomerFlow {
 
     private val allowed: Map<CustomerPhase, Set<CustomerPhase>> = mapOf(
+        // v13 revisi: pelanggan masuk dan parkir di dalam bengkel;
+        // yang menunggu duduk di ruang tunggu (WAITING_SEATED) lalu
+        // kembali ke kendaraannya untuk pindah ke bay saat gilirannya.
         CustomerPhase.ARRIVING to setOf(CustomerPhase.EXITING_VEHICLE, CustomerPhase.LEAVING),
-        CustomerPhase.EXITING_VEHICLE to setOf(CustomerPhase.TO_CASHIER_EXPLAIN),
+        CustomerPhase.EXITING_VEHICLE to setOf(
+            CustomerPhase.TO_CASHIER_EXPLAIN, CustomerPhase.TO_SEAT
+        ),
         CustomerPhase.TO_CASHIER_EXPLAIN to setOf(CustomerPhase.AT_CASHIER_EXPLAIN),
         CustomerPhase.AT_CASHIER_EXPLAIN to setOf(CustomerPhase.TO_SEAT),
         CustomerPhase.TO_SEAT to setOf(CustomerPhase.WAITING_SEATED),
@@ -26,7 +31,9 @@ object CustomerFlow {
         CustomerPhase.TO_CASHIER_PAY to setOf(CustomerPhase.AT_CASHIER_PAY),
         CustomerPhase.AT_CASHIER_PAY to setOf(CustomerPhase.TO_VEHICLE),
         CustomerPhase.TO_VEHICLE to setOf(CustomerPhase.ENTERING_VEHICLE),
-        CustomerPhase.ENTERING_VEHICLE to setOf(CustomerPhase.LEAVING),
+        CustomerPhase.ENTERING_VEHICLE to setOf(
+            CustomerPhase.LEAVING, CustomerPhase.ARRIVING
+        ),
         CustomerPhase.LEAVING to setOf(CustomerPhase.DONE),
         CustomerPhase.DONE to emptySet()
     )
@@ -61,13 +68,19 @@ object CustomerFlow {
      * Order aktif yang sedang diservis tetap IN_SERVICE (progress
      * dipertahankan); yang siap bayar berjalan lagi ke kasir.
      */
-    fun restoredPhase(order: CustomerOrder, isActive: Boolean): CustomerPhase = when {
+    fun restoredPhase(
+        order: CustomerOrder,
+        isActive: Boolean,
+        queueIndex: Int = 0
+    ): CustomerPhase = when {
         isActive && order.status == ServiceTaskStatus.IN_SERVICE -> CustomerPhase.IN_SERVICE
         isActive && order.status == ServiceTaskStatus.READY_FOR_PICKUP ->
             CustomerPhase.TO_CASHIER_PAY
-        order.phase == CustomerPhase.DONE || order.phase == CustomerPhase.LEAVING ->
-            CustomerPhase.ARRIVING
-        order.phase.ordinal >= CustomerPhase.WAITING_SEATED.ordinal &&
+        // v13 revisi: semua pelanggan antrean yang sudah menjelaskan
+        // servis dipulihkan duduk menunggu; kendaraannya ditempatkan
+        // manajer aktor di bay / petak parkir dalam sesuai urutan.
+        // Yang belum menjelaskan masuk lagi dari jalan ke petaknya.
+        order.phase.ordinal >= CustomerPhase.TO_SEAT.ordinal &&
             order.phase.ordinal <= CustomerPhase.IN_SERVICE.ordinal ->
             CustomerPhase.WAITING_SEATED
         else -> CustomerPhase.ARRIVING

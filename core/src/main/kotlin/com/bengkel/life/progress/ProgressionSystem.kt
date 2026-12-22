@@ -28,7 +28,7 @@ enum class WorkshopFacilityUpgrade(
     WORKSHOP_LUAS(
         "Workshop Lebih Luas", 5_000, 2,
         "Area kerja diperlebar dan bay servis ditata ulang, jadi kendaraan yang antre tidak lagi berdesakan di halaman bengkel.",
-        "Antrean pelanggan maks 7 kendaraan (dari 5)"
+        "Bay servis kedua + petak parkir tambahan (maks 6 kendaraan, dari 4)"
     ),
     KANTIN(
         "Kantin Bengkel", 7_500, 3,

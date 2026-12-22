@@ -119,7 +119,7 @@ class QuestSystem {
             npcId = "wijaya",
             npcName = "Pak Wijaya",
             npcRole = "Penagih & Kreditur Lama",
-            npcLocationLabel = "depan bengkel",
+            npcLocationLabel = "trotoar barat bengkel",
             introLines = listOf(
                 "{player}, jadi kamu yang meneruskan bengkel ayahmu. Utangnya belum lunas, jadi buktikan dulu bengkel ini masih bisa jalan.",
                 "Buka bengkelmu dan selesaikan satu servis pelanggan. Setelah itu kembali ke saya, kita bicarakan langkah berikutnya."
@@ -188,10 +188,10 @@ class QuestSystem {
             npcId = "paman",
             npcName = "Paman Darma",
             npcRole = "Paman & Penjaga Bengkel",
-            npcLocationLabel = "halaman bengkel",
+            npcLocationLabel = "trotoar barat bengkel",
             introLines = listOf(
                 "{player}, bengkel ayahmu mulai hidup lagi. Sekarang buktikan bengkel ini bisa besar: selesaikan total lima servis kendaraan.",
-                "Paman tunggu di halaman bengkel. Kalau sudah lima, kembali ke sini, ada sesuatu dari ayahmu untukmu."
+                "Paman tunggu di trotoar barat bengkel. Kalau sudah lima, kembali ke sini, ada sesuatu dari ayahmu untukmu."
             ),
             outroLines = listOf(
                 "Lima servis selesai. Ayahmu pasti bangga melihat bengkelnya ramai lagi, {player}.",
@@ -234,7 +234,7 @@ class QuestSystem {
             npcId = "wijaya",
             npcName = "Pak Wijaya",
             npcRole = "Penagih & Kreditur Lama",
-            npcLocationLabel = "depan bengkel",
+            npcLocationLabel = "trotoar barat bengkel",
             introLines = listOf(
                 "{player}, soal utang ayahmu: saya tidak menuntut lunas sekaligus, tapi tunjukkan keseriusanmu.",
                 "Cicil minimal Rp2.500 lewat tab Keuangan atau aplikasi Bank, lalu kembali ke saya."

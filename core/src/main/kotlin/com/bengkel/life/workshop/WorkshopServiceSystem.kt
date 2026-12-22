@@ -81,7 +81,7 @@ class WorkshopServiceSystem(
         restoredNextOrderId: Int
     ) {
         queue.clear()
-        queue.addAll(queuedOrders.take(maxQueueSize))
+        queue.addAll(queuedOrders.take(7)) // save lama bisa 5/7: overflow ditahan aktor sampai petak bebas
         // Order aktif tidak boleh berstatus WAITING_IN_QUEUE (save korup/
         // parsial): advanceWorkStep/completeAndCollectPayment/startNext
         // semuanya menolaknya sehingga area servis soft-lock permanen.
@@ -90,21 +90,38 @@ class WorkshopServiceSystem(
             restoredActiveOrder.status = ServiceTaskStatus.IN_SERVICE
         }
         activeOrder = restoredActiveOrder
+        exitGateOrderId = null
         val maxId = (queue.map { it.id } + listOfNotNull(activeOrder?.id)).maxOrNull() ?: 0
         nextOrderId = maxOf(restoredNextOrderId, maxId + 1, 1)
     }
     /**
-     * Kapasitas total order aktif (antrean + yang sedang diservis).
-     * Manfaat WORKSHOP_LUAS: 5 -> 7 kendaraan.
+     * Kapasitas total kendaraan di dalam bengkel (bay + petak parkir):
+     * dasar bay + 3 petak parkir = 4; WORKSHOP_LUAS menambah bay 2 +
+     * petak ke-4 = 6. Penuh = pelanggan baru tidak spawn (ditahan),
+     * tidak ada antrean kendaraan di luar bengkel (v13 revisi).
      */
     val maxQueueCapacity: Int
-        get() = if (progression.hasFacility(WorkshopFacilityUpgrade.WORKSHOP_LUAS)) 7 else 5
+        get() = if (progression.hasFacility(WorkshopFacilityUpgrade.WORKSHOP_LUAS)) 6 else 4
 
     private val maxQueueSize: Int get() = maxQueueCapacity
 
     val queue = mutableListOf<CustomerOrder>()
     var activeOrder: CustomerOrder? = null
         private set
+
+    /**
+     * v13 gerbang keluar: id pelanggan yang sudah bayar tetapi
+     * kendaraannya belum benar-benar keluar bengkel. Selama gerbang
+     * ini terisi, servis berikutnya tidak boleh dimulai dan pelanggan
+     * berikutnya tidak dipanggil masuk (diberitahu dunia 3D lewat
+     * [onCustomerVehicleExited] saat aktornya selesai keluar).
+     */
+    var exitGateOrderId: Int? = null
+        private set
+
+    fun onCustomerVehicleExited(orderId: Int) {
+        if (exitGateOrderId == orderId) exitGateOrderId = null
+    }
 
     var lastStatusMessage: String = "Bengkel masih TUTUP. Tekan tombol BUKA BENGKEL untuk mulai menerima pelanggan."
         private set
@@ -137,7 +154,7 @@ class WorkshopServiceSystem(
         if (!clean.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == ' ' }) return false
         playerName = clean
         nameChosen = true
-        lastStatusMessage = "Selamat datang, $clean! Paman Darma menunggumu di halaman bengkel."
+        lastStatusMessage = "Selamat datang, $clean! Paman Darma menunggumu di trotoar barat bengkel."
         saveCurrentProgress()
         return true
     }
@@ -449,13 +466,14 @@ class WorkshopServiceSystem(
                 // berdiri mengantre di luar.
                 // Manfaat KANTIN / RUANG_TUNGGU_AC: pelanggan yang duduk
                 // menunggu jauh lebih sabar (drain kesabaran lebih lambat).
-                val drain = if (order.phase == CustomerPhase.WAITING_SEATED) {
-                    when {
+                val drain = when (order.phase) {
+                    CustomerPhase.WAITING_SEATED -> when {
                         progression.hasFacility(WorkshopFacilityUpgrade.RUANG_TUNGGU_AC) -> 0.18f
                         progression.hasFacility(WorkshopFacilityUpgrade.KANTIN) -> 0.30f
                         else -> 0.45f
                     }
-                } else 1.2f
+                    else -> 0.80f
+                }
                 order.patience = (order.patience - clamped * drain).coerceAtLeast(0f)
                 if (order.patience <= 0f) {
                     progression.adjustReputation(-2)
@@ -469,8 +487,17 @@ class WorkshopServiceSystem(
 
         if (isWorkshopOpen) {
             spawnTimer += clamped
-            var spawnInterval = (13f - (progression.reputation * 0.04f)).coerceIn(6f, 13f)
+            var spawnInterval = (16f - (progression.reputation * 0.04f)).coerceIn(9f, 16f)
             if (isPromoActive) spawnInterval *= 0.55f
+            // v13: antrean sudah panjang -> pelanggan baru datang jauh
+            // lebih jarang. Dulu spawn 6-13 dtk menumpuk 5 kendaraan di
+            // dalam bengkel dan FPS jatuh ke 15 di HP pengguna.
+            spawnInterval *= when (totalActiveOrders()) {
+                0, 1 -> 1f
+                2 -> 1.8f
+                3 -> 2.6f
+                else -> 3.5f
+            }
             if (spawnTimer >= spawnInterval) {
                 spawnTimer = 0f
                 if (totalActiveOrders() < maxQueueSize) {
@@ -529,13 +556,20 @@ class WorkshopServiceSystem(
             lastStatusMessage = "Masih ada kendaraan yang sedang diproses di area servis."
             return false
         }
+        if (exitGateOrderId != null) {
+            lastStatusMessage =
+                "Tunggu kendaraan pelanggan sebelumnya keluar bengkel dulu, baru giliran berikutnya masuk."
+            return false
+        }
         val nextOrder = queue.firstOrNull()
         if (nextOrder == null) {
             lastStatusMessage = "Garasi masih kosong. Tunggu pelanggan datang membawa kendaraannya."
             return false
         }
-        if (nextOrder.phase != CustomerPhase.WAITING_SEATED) {
+        if (nextOrder.phase != CustomerPhase.WAITING_SEATED || !nextOrder.vehicleInBay) {
             lastStatusMessage = when (nextOrder.phase) {
+                CustomerPhase.WAITING_SEATED ->
+                    "${nextOrder.customerName} kendaraannya sedang pindah dari parkir ke bay servis."
                 CustomerPhase.ARRIVING, CustomerPhase.EXITING_VEHICLE ->
                     "${nextOrder.customerName} baru tiba, biar turun dari kendaraan dulu."
                 CustomerPhase.TO_CASHIER_EXPLAIN, CustomerPhase.AT_CASHIER_EXPLAIN ->
@@ -624,6 +658,8 @@ class WorkshopServiceSystem(
         val workshopLeveledUp = progression.addWorkshopExp(10)
 
         CustomerFlow.advanceTo(current, CustomerPhase.TO_VEHICLE)
+        // v13: bay belum bebas sampai kendaraannya keluar bengkel.
+        exitGateOrderId = current.id
         activeOrder = null
         lastStatusMessage = buildString {
             append("Pembayaran diterima: +${fmtRp(payout)} dari ${current.customerName} ")
@@ -925,6 +961,7 @@ class WorkshopServiceSystem(
         spawnTimer = 0f
         queue.clear()
         activeOrder = null
+        exitGateOrderId = null
         isWorkshopOpen = false
         inventory.reset()
         lastPromoDay = 0
@@ -939,7 +976,7 @@ class WorkshopServiceSystem(
         totalDebtPaid = 0
         lastKnownPlayerPosition = LoadedPlayerState.SPAWN
         applyDayLengthSetting()
-        lastStatusMessage = "Paman Darma menunggumu di halaman bengkel. Bengkel masih TUTUP."
+        lastStatusMessage = "Paman Darma menunggumu di trotoar barat bengkel. Bengkel masih TUTUP."
         val spawn = LoadedPlayerState.SPAWN
         saveLoad.saveGame(this, story, quests, spawn.x, spawn.z, spawn.yaw)
     }
@@ -964,7 +1001,11 @@ class WorkshopServiceSystem(
             spawnTimer = 9f
             lastStatusMessage = "Bengkel DIBUKA! Pelanggan akan mulai berdatangan."
         } else {
-            lastStatusMessage = "Bengkel DITUTUP. Tidak ada pelanggan baru; yang sedang servis tetap bisa diselesaikan."
+            // v13 revisi: semua pelanggan sudah di dalam (bay/parkir),
+            // jadi tutup bengkel hanya menghentikan pelanggan baru;
+            // yang sudah masuk tetap dilayani sampai selesai.
+            lastStatusMessage =
+                "Bengkel DITUTUP. Tidak ada pelanggan baru; yang sudah di dalam tetap dilayani sampai selesai."
         }
         saveCurrentProgress()
     }
@@ -1133,7 +1174,7 @@ class WorkshopServiceSystem(
             return false
         }
         if (totalActiveOrders() >= maxQueueSize) {
-            lastStatusMessage = "Antrean sudah penuh, jangan undang pelanggan dulu."
+            lastStatusMessage = "Area parkir bengkel penuh, jangan undang pelanggan dulu."
             return false
         }
         phoneInviteCooldown = 45f

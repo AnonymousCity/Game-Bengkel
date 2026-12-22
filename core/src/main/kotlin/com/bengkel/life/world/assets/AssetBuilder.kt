@@ -102,6 +102,17 @@ class AssetPart(
      * lutut), 3 = lengan (turun ke pangkuan). Diisi WargaAsset.
      */
     var poseKind: Int = 0
+
+    /**
+     * Sendi dua tingkat (v13, lengan bawah/tangan): [jointEuler] adalah
+     * rotasi segmen induk (lengan atas) dan [jointOffset] posisi sendi
+     * (siku) dalam frame induk; [euler] part sendiri adalah rotasi
+     * relatif terhadap sendi itu. Tanpa ini lengan bawah berputar dari
+     * bahu sehingga terlihat seperti papan panjang kaku (screenshot
+     * pengguna 22 Des). Hanya dipakai poseKind 4.
+     */
+    val jointOffset: Vector3 = Vector3()
+    val jointEuler: Vector3 = Vector3()
 }
 
 /**
@@ -158,10 +169,14 @@ class AssetGroup {
             // lengan turun -30 derajat ke pangkuan, betis tetap vertikal.
             val sitDeg = when (part.poseKind) {
                 1 -> -88f * poseSit
-                3 -> -30f * poseSit
+                3, 4 -> -30f * poseSit
                 else -> 0f
             }
-            val rx = part.euler.x + swingDeg + sitDeg + if (part.spin) wheelSpinDeg else 0f
+            // poseKind 4 (lengan bawah/tangan): euler.x adalah tekukan
+            // siku RELATIF, diterapkan setelah sendi di bawah; ayunan
+            // bahu + pose duduk tetap dari pivot bahu di sini.
+            val rx = (if (part.poseKind == 4) 0f else part.euler.x) +
+                swingDeg + sitDeg + if (part.spin) wheelSpinDeg else 0f
             val m = part.instance.transform
                 .setToTranslation(position.x, position.y + bob, position.z)
             if (yawDeg != 0f) m.rotate(Vector3.Y, yawDeg)
@@ -175,8 +190,19 @@ class AssetGroup {
                 m.translate(0f, 0.40f * poseSit, 0.44f * poseSit)
             }
             if (rx != 0f) m.rotate(Vector3.X, rx)
-            if (part.euler.y != 0f) m.rotate(Vector3.Y, part.euler.y)
-            if (part.euler.z != 0f) m.rotate(Vector3.Z, part.euler.z)
+            if (part.poseKind == 4) {
+                // Frame lengan atas -> siku -> tekukan lengan bawah.
+                if (part.jointEuler.x != 0f) m.rotate(Vector3.X, part.jointEuler.x)
+                if (part.jointEuler.y != 0f) m.rotate(Vector3.Y, part.jointEuler.y)
+                if (part.jointEuler.z != 0f) m.rotate(Vector3.Z, part.jointEuler.z)
+                m.translate(part.jointOffset)
+                if (part.euler.x != 0f) m.rotate(Vector3.X, part.euler.x)
+                if (part.euler.y != 0f) m.rotate(Vector3.Y, part.euler.y)
+                if (part.euler.z != 0f) m.rotate(Vector3.Z, part.euler.z)
+            } else {
+                if (part.euler.y != 0f) m.rotate(Vector3.Y, part.euler.y)
+                if (part.euler.z != 0f) m.rotate(Vector3.Z, part.euler.z)
+            }
             val po = part.pivotOffset
             if (po.x != 0f || po.y != 0f || po.z != 0f) m.translate(po)
             val sc = part.scale
