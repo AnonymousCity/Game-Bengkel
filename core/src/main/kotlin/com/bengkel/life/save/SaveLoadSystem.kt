@@ -73,7 +73,7 @@ class SaveLoadSystem(
     private val prefsName: String = "bengkel_life_simulator_save_v1"
 ) {
     companion object {
-        const val CURRENT_SAVE_VERSION = 13
+        const val CURRENT_SAVE_VERSION = 14
     }
 
     /** Posisi pemain dari load terakhir (SPAWN untuk save lama tanpa posisi). */

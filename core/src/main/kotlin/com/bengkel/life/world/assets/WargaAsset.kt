@@ -1,7 +1,13 @@
 package com.bengkel.life.world.assets
 
 import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.math.Vector3
 import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class WargaStyle {
     PRIA, PEMUDA_TOPI, BAPAK_PECI, WANITA_HIJAB, IBU, MEKANIK, ANAK, KASIR, PAMAN
@@ -15,6 +21,105 @@ data class WargaLook(
     val style: WargaStyle,
     val accent: Color = Palette.ORANGE
 )
+
+/**
+ * Geometri pose berkendara v14 (satu sumber kebenaran untuk aset,
+ * aktor pelanggan, dan tes): posisi pinggul/tangan/lutut/sepatu
+ * relatif kendaraan (hadap +Z), lalu IK dua tulang mengubahnya jadi
+ * sudut bahu/siku dan pinggul/lutut di frame lokal orang yang
+ * badannya condong [MOTOR_PITCH]/[CAR_PITCH] derajat ke depan.
+ * Grip motor sama dengan MotorAsset (±0,29/1,08/0,41); setir mobil
+ * sama dengan MobilAsset (pusat = pinggul sopir + (0/0,40/0,50)).
+ */
+object RideGeometry {
+    val MOTOR_HIP = Vector3(0f, 0.98f, -0.18f)
+    const val MOTOR_PITCH = 20f
+    const val CAR_PITCH = 7f
+
+    fun handRelHip(type: Int, side: Float): Vector3 = if (type == 1)
+        Vector3(side * 0.29f, 0.10f, 0.59f)
+    else
+        Vector3(side * 0.17f, 0.40f, 0.50f)
+
+    fun kneeRelHip(type: Int, side: Float): Vector3 = if (type == 1)
+        Vector3(side * 0.21f, -0.20f, 0.44f)
+    else
+        Vector3(side * 0.12f, -0.06f, 0.45f)
+
+    fun shoeRelHip(type: Int, side: Float): Vector3 = if (type == 1)
+        Vector3(side * 0.21f, -0.59f, 0.30f)
+    else
+        Vector3(side * 0.13f, -0.46f, 0.56f)
+
+    fun pitch(type: Int): Float = if (type == 1) MOTOR_PITCH else CAR_PITCH
+
+    /** Target relatif pinggul -> frame lokal orang (badan condong). */
+    fun localTarget(hipY: Float, type: Int, relHip: Vector3): Vector3 {
+        val rad = Math.toRadians(-pitch(type).toDouble())
+        val c = cos(rad).toFloat(); val sn = sin(rad).toFloat()
+        return Vector3(
+            relHip.x,
+            hipY + relHip.y * c - relHip.z * sn,
+            relHip.y * sn + relHip.z * c
+        )
+    }
+
+    /**
+     * Sudut (rx, rz) yang mengarahkan segmen geometri -Y ke [dir]:
+     * rotasi diterapkan Rx lalu Rz, jadi dir = (sin rz,
+     * -cos rz cos rx, -cos rz sin rx).
+     */
+    fun angles(dir: Vector3): Pair<Float, Float> {
+        val rz = Math.toDegrees(asin(dir.x.coerceIn(-1f, 1f).toDouble())).toFloat()
+        val rx = Math.toDegrees(atan2(-dir.z.toDouble(), -dir.y.toDouble())).toFloat()
+        return rx to rz
+    }
+
+    /** Posisi siku IK dua tulang; kutub siku ke bawah-luar-belakang. */
+    fun elbowPos(
+        shoulder: Vector3, target: Vector3, l1: Float, l2: Float, side: Float
+    ): Vector3 {
+        val toTarget = Vector3(target).sub(shoulder)
+        val d = toTarget.len().coerceIn(0.05f, l1 + l2 - 0.01f)
+        val dir = Vector3(toTarget).scl(1f / toTarget.len().coerceAtLeast(0.001f))
+        val a = (l1 * l1 - l2 * l2 + d * d) / (2f * d)
+        val h = sqrt((l1 * l1 - a * a).coerceAtLeast(0f))
+        val pole = Vector3(side * 0.55f, -1f, -0.35f).nor()
+        val perp = Vector3(pole).mulAdd(dir, -pole.dot(dir)).nor()
+        return Vector3(shoulder).mulAdd(dir, a).mulAdd(perp, h)
+    }
+
+    /** Pusat telapak lokal hasil IK (untuk tes jarak ke grip/setir). */
+    fun palmLocal(
+        hipY: Float, shoulderY: Float, shoulderX: Float, stoop: Float,
+        u: Float, side: Float, type: Int
+    ): Vector3 {
+        val shoulder = Vector3(side * shoulderX, shoulderY, stoop)
+        val target = localTarget(hipY, type, handRelHip(type, side))
+        val elbow = elbowPos(shoulder, target, 0.27f * u, 0.34f * u, side)
+        val foreDir = Vector3(target).sub(elbow).nor()
+        return Vector3(elbow).mulAdd(foreDir, 0.34f * u)
+    }
+
+    fun handTargetLocal(hipY: Float, side: Float, type: Int): Vector3 =
+        localTarget(hipY, type, handRelHip(type, side))
+
+    /** Posisi sepatu lokal hasil IK kaki (untuk tes footstep/pedal). */
+    fun shoeLocal(
+        hipY: Float, legX: Float, u: Float, side: Float, type: Int
+    ): Vector3 {
+        val hipPivot = Vector3(side * legX, hipY, 0f)
+        val kneeT = localTarget(hipY, type, kneeRelHip(type, side))
+        val thighDir = Vector3(kneeT).sub(hipPivot).nor()
+        val kneeGeom = Vector3(hipPivot).mulAdd(thighDir, 0.455f * u)
+        val shoeT = localTarget(hipY, type, shoeRelHip(type, side))
+        val shinDir = Vector3(shoeT).sub(kneeGeom).nor()
+        return Vector3(kneeGeom).mulAdd(shinDir, 0.434f * u)
+    }
+
+    fun shoeTargetLocal(hipY: Float, side: Float, type: Int): Vector3 =
+        localTarget(hipY, type, shoeRelHip(type, side))
+}
 
 /**
  * Warga/NPC ORIGINAL berproporsi manusia realistis (semangat foto
@@ -55,6 +160,7 @@ object WargaAsset {
         val w = when { child -> 0.78f; female -> 0.92f; else -> 1f }
         fun Y(v: Float) = v * u
         val hipY = Y(0.92f)
+        g.hipHeight = hipY
         val shoulderY = Y(1.372f) // sendi bahu di bawah leher, sejajar simetris
         val shoulderX = (if (female) 0.185f else 0.205f) * w
         val stoop = if (elder) 0.035f else 0f // paman sedikit membungkuk
@@ -445,11 +551,13 @@ object WargaAsset {
                     col(0x1B1E24), gloss = true)
                 phone.pivotOffset.set(0f, -Y(0.365f), 0.028f)
                 phone.detailLevel = 1
+                phone.rideHide = true
                 jointPart(phone)
                 val screen = b.box(g, 0.066f, 0.138f, 0.006f, sxPos, shoulderY, stoop,
                     col(0x9FD8E8), emissive = true)
                 screen.pivotOffset.set(0f, -Y(0.365f), 0.040f)
                 screen.detailLevel = 1
+                screen.rideHide = true
                 jointPart(screen)
             }
             if (poseVariant == 3 && side > 0) {
@@ -457,11 +565,13 @@ object WargaAsset {
                     col(0xE8E0C8), divisions = 12)
                 cup.pivotOffset.set(0f, -Y(0.370f), 0.030f)
                 cup.detailLevel = 1
+                cup.rideHide = true
                 jointPart(cup)
                 val lid = b.cylinder(g, 0.039f, 0.018f, sxPos, shoulderY, stoop,
                     Palette.ORANGE, divisions = 12)
                 lid.pivotOffset.set(0f, -Y(0.322f), 0.030f)
                 lid.detailLevel = 1
+                lid.rideHide = true
                 jointPart(lid)
             }
         }
@@ -644,6 +754,93 @@ object WargaAsset {
                         lp(Y(1.548f), headRx * 0.92f, headRz * 0.92f, headZ - 0.004f)
                     ), 0f, 0f, 0f, hair, segments = 22)
                     b.capsule(g, 0.004f, 0.018f, 0f, Y(1.538f), faceZ - 0.010f, lip, rz = 90f)
+                }
+            }
+        }
+
+        // ---------- Helm pelanggan motor (v14) ----------
+        // Hanya digambar saat naik motor (rideOnlyMotor): pelanggan
+        // memakai helm selama berkendara, melepasnya saat turun.
+        val helmet = b.lathe(g, listOf(
+            lp(Y(1.585f), 0.104f, 0.114f, headZ - 0.008f),
+            lp(Y(1.660f), 0.106f, 0.116f, headZ - 0.010f),
+            lp(Y(1.720f), 0.088f, 0.098f, headZ - 0.012f),
+            lp(Y(1.765f), 0.050f, 0.060f, headZ - 0.012f),
+            lp(Y(1.780f), 0.004f, 0.004f, headZ - 0.012f)
+        ), 0f, 0f, 0f, look.accent, segments = 20, gloss = true)
+        helmet.rideOnlyMotor = true; helmet.detailLevel = 1
+        val visor = b.sphere(g, 0.085f, 0f, Y(1.635f), headZ + 0.045f,
+            Palette.GLASS_LIGHT, sx = 0.92f, sy = 0.66f, sz = 0.78f,
+            gloss = true, alpha = 0.40f, segW = 16, segH = 12)
+        visor.rideOnlyMotor = true; visor.detailLevel = 1
+        val chinBar = b.sphere(g, 0.072f, 0f, Y(1.525f), headZ + 0.050f,
+            look.accent, sx = 1.02f, sy = 0.48f, sz = 0.82f,
+            gloss = true, segW = 16, segH = 10)
+        chinBar.rideOnlyMotor = true; chinBar.detailLevel = 1
+
+        // ---------- Sudut pose berkendara dari IK (v14) ----------
+        // Dulu pelanggan memakai pose duduk kursi di kendaraan: tangan
+        // di pangkuan (kadang memegang HP/gelas), kaki menembus bodi.
+        // Sekarang tiap segmen lengan/kaki punya sudut motor & mobil
+        // yang menaruh telapak tepat di grip stang/setir dan sepatu
+        // di footstep/pedal, siku/lutut menekuk natural.
+        for (part in g.parts) {
+            if (part.poseKind == 0) continue
+            val side = if (part.pos.x < 0f) -1f else 1f
+            for (type in listOf(1, 2)) {
+                when (part.poseKind) {
+                    3, 4 -> {
+                        val shoulder = Vector3(side * shoulderX, shoulderY, stoop)
+                        val target = RideGeometry.localTarget(
+                            hipY, type, RideGeometry.handRelHip(type, side)
+                        )
+                        val elbow = RideGeometry.elbowPos(
+                            shoulder, target, 0.27f * u, 0.34f * u, side
+                        )
+                        val upperDir = Vector3(elbow).sub(shoulder).nor()
+                        val foreDir = Vector3(target).sub(elbow).nor()
+                        val (urx, urz) = RideGeometry.angles(upperDir)
+                        val (frx, frz) = RideGeometry.angles(foreDir)
+                        if (type == 1) {
+                            part.rideMotorRx = urx; part.rideMotorRz = urz
+                            part.rideMotorForeRx = frx; part.rideMotorForeRz = frz
+                        } else {
+                            part.rideCarRx = urx; part.rideCarRz = urz
+                            part.rideCarForeRx = frx; part.rideCarForeRz = frz
+                        }
+                    }
+                    1, 2 -> {
+                        val legX = 0.088f * w
+                        val hipPivot = Vector3(side * legX, hipY, 0f)
+                        val kneeT = RideGeometry.localTarget(
+                            hipY, type, RideGeometry.kneeRelHip(type, side)
+                        )
+                        val thighDir = Vector3(kneeT).sub(hipPivot).nor()
+                        val kneeGeom = Vector3(hipPivot).mulAdd(thighDir, 0.455f * u)
+                        val shoeT = RideGeometry.localTarget(
+                            hipY, type, RideGeometry.shoeRelHip(type, side)
+                        )
+                        val shinDir = Vector3(shoeT).sub(kneeGeom).nor()
+                        if (part.poseKind == 1) {
+                            val (rx, rz) = RideGeometry.angles(thighDir)
+                            if (type == 1) {
+                                part.rideMotorRx = rx; part.rideMotorRz = rz
+                            } else {
+                                part.rideCarRx = rx; part.rideCarRz = rz
+                            }
+                        } else {
+                            val (rx, rz) = RideGeometry.angles(shinDir)
+                            val translate = Vector3(kneeGeom).sub(hipPivot)
+                                .mulAdd(shinDir, -0.455f * u)
+                            if (type == 1) {
+                                part.rideMotorRx = rx; part.rideMotorRz = rz
+                                part.rideMotorTranslate = translate
+                            } else {
+                                part.rideCarRx = rx; part.rideCarRz = rz
+                                part.rideCarTranslate = translate
+                            }
+                        }
+                    }
                 }
             }
         }

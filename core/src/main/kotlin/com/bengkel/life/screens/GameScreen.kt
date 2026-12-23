@@ -3161,7 +3161,8 @@ class GameScreen(
                 readyForPickup = readyForPickup,
                 orderedOrders = listOfNotNull(activeOrder) + serviceSystem.queue,
                 activeOrder = activeOrder,
-                advanceCustomers = !anyOverlayOpen
+                advanceCustomers = !anyOverlayOpen,
+                playerPosition = camera.position
             )
             // v13: kendaraan pelanggan sebelumnya selesai keluar ->
             // gerbang antrean dibuka, giliran berikutnya boleh masuk.

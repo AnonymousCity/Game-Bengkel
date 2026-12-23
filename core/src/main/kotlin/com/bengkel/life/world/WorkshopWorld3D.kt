@@ -78,6 +78,8 @@ private class WargaWalker(
     val length: Float = from.dst(to).coerceAtLeast(0.01f)
     val yawForward: Float = Math.toDegrees(atan2((to.x - from.x).toDouble(), (to.z - from.z).toDouble())).toFloat()
     val yawBackward: Float = yawForward + 180f
+    /** Yaw tampil saat ini; berputar halus di titik balik (v14). */
+    var currentYaw: Float = yawForward
     /** Delta terakumulasi saat update di-throttle karena jauh dari kamera. */
     var pendingDelta: Float = 0f
 }
@@ -182,6 +184,8 @@ private class TrafficVehicle(
     /** Delta terakumulasi saat update di-throttle karena jauh dari kamera. */
     var pendingDelta: Float = 0f
     val tmpPos = Vector3()
+    /** Collider Bullet (pemain tidak menembus kendaraan kota). */
+    var collider: btRigidBody? = null
 }
 
 /**
@@ -261,6 +265,15 @@ class WorkshopWorld3D(
         dynamicGroups.add(group)
         trafficVehicles.add(vehicle)
         dynamicLightParts.addAll(group.parts.filter { it.lightKind == 1 || it.lightKind == 2 })
+        // Collider kendaraan kota mengikuti posisinya (v14).
+        val half = if (length > 3f) Vector3(0.92f, 0.85f, 2.16f)
+            else Vector3(0.34f, 0.65f, 0.95f)
+        vehicle.collider = physicsWorld.addMovableBox(
+            half, Vector3(group.position.x, 0.95f, group.position.z)
+        )
+        physicsWorld.moveBody(
+            vehicle.collider!!, group.position.x, 0.95f, group.position.z, vehicle.yawDeg
+        )
     }
 
     // Aktor pelanggan v10 (kendaraan + orang per order). Dibuat setelah
@@ -405,7 +418,7 @@ class WorkshopWorld3D(
     private val tmpWalkerPos = Vector3()
 
     init {
-        customerActors = CustomerActorManager(assets, dynamicGroups, dynamicLightParts)
+        customerActors = CustomerActorManager(assets, dynamicGroups, dynamicLightParts, physicsWorld)
         buildEnvironment()
         buildBoundary()
         buildWorkshopInterior()
@@ -2180,8 +2193,14 @@ class WorkshopWorld3D(
             CarSpec(MobilType.HATCHBACK, col(0xE86A9A), routePerumahanBaru, 60f, 7.0f, 2),
             CarSpec(MobilType.MPV, col(0x2E7D4F), routePertokoanSelatan, 125f, 6.9f, 1)
         )
-        for (spec in carSpecs) {
-            val car = MobilAsset.create(assets, spec.type, spec.color)
+        val driverLooks = MotorAsset.riderPresets()
+        for ((index, spec) in carSpecs.withIndex()) {
+            // Sopir terlihat memegang setir (v14: dulu mobil kota
+            // jalan sendiri tanpa sopir).
+            val car = MobilAsset.create(
+                assets, spec.type, spec.color,
+                driver = driverLooks[index % driverLooks.size]
+            )
             addTraffic(car.group, spec.route, spec.startDist, spec.speed,
                 wheelRadius = 0.345f, length = 4.6f, crowdPriority = spec.crowd)
         }
@@ -2260,7 +2279,9 @@ class WorkshopWorld3D(
         // menembus dinding samping bengkel dan kendaraan parkir.
         // Berhenti di luar slot parkir halaman pelanggan (x +-13,8) supaya
         // tidak berjalan menembus kendaraan antrean yang sedang parkir.
-        walker(0, Vector3(-30f, 0.14f, 9.1f), Vector3(-17.5f, 0.14f, 9.1f), 1.25f, 0.25f)
+        // v14: z 10,7 di utara MPV parkir (-19/8,9); jalur lama z 9,1
+        // berjalan menembus mobil parkir itu.
+        walker(0, Vector3(-30f, 0.14f, 10.7f), Vector3(-17.8f, 0.14f, 10.7f), 1.25f, 0.25f)
         // (segmen trotoar timur lama dihapus v13: kini jalur antrean
         // kendaraan pelanggan di luar bengkel)
         walker(3, Vector3(32f, 0.16f, 18.9f), Vector3(-32f, 0.16f, 18.9f), 1.1f, 0.55f, crowdPriority = 1)
@@ -2321,11 +2342,23 @@ class WorkshopWorld3D(
         delta: Float, hourOfDay: Float, beaconColor: Color, readyForPickup: Boolean,
         orderedOrders: List<CustomerOrder> = emptyList(),
         activeOrder: CustomerOrder? = null,
-        advanceCustomers: Boolean = true
+        advanceCustomers: Boolean = true,
+        playerPosition: Vector3? = null
     ) {
         val clamped = delta.coerceIn(0f, 0.05f)
         elapsed += clamped
         // Aktor pelanggan: datang, kasir, duduk, servis, bayar, pergi.
+        // Kendaraan pelanggan berhenti untuk pemain & lalu lintas kota
+        // di depannya (v14, tidak menembus orang/kendaraan).
+        customerActors.obstaclePerson = playerPosition
+        customerActors.obstacleVehicles.clear()
+        for (vehicle in trafficVehicles) {
+            if (vehicle.group.crowdPriority <= crowdDensity) {
+                customerActors.obstacleVehicles.add(
+                    vehicle.group.position to vehicle.yawDeg
+                )
+            }
+        }
         customerActors.update(if (advanceCustomers) clamped else 0f, orderedOrders, activeOrder)
 
         // Pencahayaan siang/malam. Mode hemat (lightingQuality 0): ambient
@@ -2435,7 +2468,13 @@ class WorkshopWorld3D(
             val t = if (cycle <= 1f) cycle else 2f - cycle
             tmpWalkerPos.set(walker.from).lerp(walker.to, t)
             walker.group.position.set(tmpWalkerPos)
-            walker.group.yawDeg = if (cycle <= 1f) walker.yawForward else walker.yawBackward
+            // Berputar halus di titik balik (v14: dulu flip 180 instan).
+            val targetYaw = if (cycle <= 1f) walker.yawForward else walker.yawBackward
+            var yawDiff = (targetYaw - walker.currentYaw) % 360f
+            if (yawDiff > 180f) yawDiff -= 360f
+            if (yawDiff < -180f) yawDiff += 360f
+            walker.currentYaw += yawDiff.coerceIn(-220f * dt, 220f * dt)
+            walker.group.yawDeg = walker.currentYaw
             val swing = (walker.speed / 1.25f).coerceIn(0.06f, 1f)
             walker.group.update(elapsed * (0.75f + walker.speed * 0.35f), swing, 0f)
         }
@@ -2447,6 +2486,7 @@ class WorkshopWorld3D(
         // Kendaraan di atas batas kepadatan tidak diupdate dan tidak
         // dianggap penghalang; kendaraan jauh di-throttle seperti warga.
         val crossingWarga = wargaWalkers.getOrNull(6)?.group?.position
+        val customerVehicleStates = customerActors.vehicleStates()
         for (vehicle in trafficVehicles) {
             if (vehicle.group.crowdPriority > crowdDensity) continue
             vehicle.pendingDelta += clamped
@@ -2485,9 +2525,12 @@ class WorkshopWorld3D(
             ) {
                 val headingEast = abs(pos.z - 12.15f) < 0.7f && vehicle.yawDeg in 45f..135f
                 val headingWest = abs(pos.z - 15.85f) < 0.7f && vehicle.yawDeg in -135f..-45f
+                // Zebra di x -8 (v14: rumus lama terbalik, kendaraan
+                // melambat setelah menyeberang / jauh sebelum zebra
+                // lalu menembus warga yang menyeberang).
                 val distToZebra = when {
-                    headingEast -> 4.4f - pos.x
-                    headingWest -> pos.x - 11.6f
+                    headingEast -> -9.6f - pos.x
+                    headingWest -> pos.x + 6.4f
                     else -> -1f
                 }
                 if (distToZebra in 0f..8f) {
@@ -2495,6 +2538,27 @@ class WorkshopWorld3D(
                         targetSpeed,
                         vehicle.baseSpeed * (distToZebra / 8f).coerceIn(0f, 1f)
                     )
+                }
+            }
+            // Mengalah ke kendaraan pelanggan yang masuk/keluar bengkel
+            // di lajur yang sama (v14: dulu lalu lintas menembusnya).
+            if (pos.z > 10.5f) {
+                val yawRadF = Math.toRadians(vehicle.yawDeg.toDouble())
+                val fx = sin(yawRadF).toFloat()
+                val fz = cos(yawRadF).toFloat()
+                for ((custPos, _) in customerVehicleStates) {
+                    if (custPos.z <= 10.5f) continue
+                    val dx = custPos.x - pos.x
+                    val dz = custPos.z - pos.z
+                    val forward = dx * fx + dz * fz
+                    val lateral = abs(dx * fz - dz * fx)
+                    if (forward in 2.5f..10f && lateral < 1.7f) {
+                        targetSpeed = minOf(
+                            targetSpeed,
+                            vehicle.baseSpeed *
+                                ((forward - 2.5f) / 7.5f).coerceIn(0f, 1f)
+                        )
+                    }
                 }
             }
             // akselerasi/rem halus, maju sepanjang rute (wrap = loop)
@@ -2517,6 +2581,12 @@ class WorkshopWorld3D(
             )
             vehicle.group.yawDeg = vehicle.yawDeg
             vehicle.group.update(elapsed, 0f, vehicle.wheelSpinDeg)
+            vehicle.collider?.let { body ->
+                physicsWorld.moveBody(
+                    body, vehicle.group.position.x, 0.95f,
+                    vehicle.group.position.z, vehicle.yawDeg
+                )
+            }
         }
     }
 
@@ -2534,6 +2604,10 @@ class WorkshopWorld3D(
 
     /** Id pelanggan yang kendaraannya selesai keluar bengkel (v13). */
     fun consumeExitedCustomerIds(): List<Int> = customerActors.consumeExitedIds()
+
+    fun customerVehicleYaw(orderId: Int): Float? = customerActors.vehicleYaw(orderId)
+    fun customerPersonPoseRide(orderId: Int): Float =
+        customerActors.personPoseRide(orderId)
 
     fun customerVehiclePosition(orderId: Int): Vector3? =
         customerActors.vehiclePosition(orderId)

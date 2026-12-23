@@ -82,6 +82,55 @@ class BulletPhysicsWorld(
         return body
     }
 
+    private val bodyParts = mutableMapOf<btRigidBody, Pair<btCollisionShape, btDefaultMotionState>>()
+    private val tmpTransform = Matrix4()
+
+    /**
+     * Collider kendaraan bergerak v14 (pelanggan/lalu lintas): body
+     * statis yang dipindah manual mengikuti kendaraan, supaya pemain
+     * tidak berjalan menembus mobil/motor. Raycast saja, tanpa
+     * stepSimulation seperti body statis lain.
+     */
+    fun addMovableBox(
+        halfExtents: Vector3,
+        centerPosition: Vector3,
+        userData: Any? = null
+    ): btRigidBody {
+        val shape = btBoxShape(halfExtents)
+        val motionState = btDefaultMotionState(Matrix4().setToTranslation(centerPosition))
+        val info = btRigidBody.btRigidBodyConstructionInfo(0f, motionState, shape, Vector3.Zero)
+        val body = btRigidBody(info).apply {
+            collisionFlags = collisionFlags or btCollisionObject.CollisionFlags.CF_STATIC_OBJECT
+            this.userData = userData
+        }
+        info.dispose()
+        shapes.add(shape); motionStates.add(motionState); bodies.add(body)
+        bodyParts[body] = shape to motionState
+        dynamicsWorld.addRigidBody(body)
+        dynamicsWorld.updateAabbs()
+        return body
+    }
+
+    /** Pindahkan collider kendaraan ke posisi/yaw terbaru. */
+    fun moveBody(body: btRigidBody, x: Float, y: Float, z: Float, yawDeg: Float) {
+        tmpTransform.setToTranslation(x, y, z)
+        if (yawDeg != 0f) tmpTransform.rotate(Vector3.Y, yawDeg)
+        body.worldTransform = tmpTransform
+        dynamicsWorld.updateAabbs()
+    }
+
+    /** Hapus collider kendaraan yang sudah keluar/dibuang. */
+    fun removeBody(body: btRigidBody) {
+        dynamicsWorld.removeRigidBody(body)
+        bodies.remove(body)
+        bodyParts.remove(body)?.let { (shape, motionState) ->
+            shapes.remove(shape); motionStates.remove(motionState)
+            shape.dispose(); motionState.dispose()
+        }
+        body.dispose()
+        dynamicsWorld.updateAabbs()
+    }
+
     fun raycastClosest(from: Vector3, to: Vector3): RaycastHitResult? {
         val callback = ClosestRayResultCallback(from, to)
         dynamicsWorld.rayTest(from, to, callback)

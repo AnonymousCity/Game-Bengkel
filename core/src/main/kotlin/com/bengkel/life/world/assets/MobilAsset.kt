@@ -1,6 +1,7 @@
 package com.bengkel.life.world.assets
 
 import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
 
 enum class MobilType { SEDAN, MPV, PICKUP, HATCHBACK }
@@ -35,11 +36,23 @@ object MobilAsset {
         return part
     }
 
+    /** Pinggul sopir per tipe (setir selalu pinggul + (0/0,40/0,50)). */
+    fun driverHip(type: MobilType): Vector3 = when (type) {
+        MobilType.MPV -> Vector3(0.38f, 0.58f, 0.15f)
+        MobilType.PICKUP -> Vector3(0.38f, 0.58f, 0.95f)
+        else -> Vector3(0.38f, 0.58f, -0.05f)
+    }
+
+    fun wheelCenter(type: MobilType): Vector3 =
+        Vector3(driverHip(type)).add(0f, 0.40f, 0.50f)
+
     fun create(
         b: AssetBuilder,
         type: MobilType,
         bodyColor: Color,
-        uniqueBody: Boolean = false
+        uniqueBody: Boolean = false,
+        driver: PengendaraLook? = null,
+        doorOpening: Boolean = false
     ): MobilResult {
         val g = AssetGroup()
         val bodyParts = mutableListOf<AssetPart>()
@@ -77,13 +90,13 @@ object MobilAsset {
         detail(b.box(g, 1.70f, 0.07f, 0.06f, 0f, 0.66f, 2.31f, Palette.CHROME, gloss = true))
 
         // ---- Kabin: kaca, pilar, atap ----
-        b.box(g, 1.62f, cabinH, cabinLen, 0f, cabinY, cabinZ, Palette.GLASS, gloss = true)
+        b.box(g, 1.62f, cabinH, cabinLen, 0f, cabinY, cabinZ, Palette.GLASS, gloss = true, alpha = 0.52f)
         // kaca depan miring (lapisan terang)
         b.box(g, 1.46f, 0.04f, cabinH * 0.92f, 0f, cabinY + 0.01f, cabinZ + cabinLen * 0.5f + 0.045f,
-            Palette.GLASS_LIGHT, rx = 30f, gloss = true)
+            Palette.GLASS_LIGHT, rx = 30f, gloss = true, alpha = 0.38f)
         if (type != MobilType.PICKUP) {
             b.box(g, 1.46f, 0.04f, cabinH * 0.85f, 0f, cabinY + 0.01f, cabinZ - cabinLen * 0.5f - 0.04f,
-                Palette.GLASS_LIGHT, rx = -28f, gloss = true)
+                Palette.GLASS_LIGHT, rx = -28f, gloss = true, alpha = 0.38f)
         }
         body(b.box(g, 1.68f, 0.10f, cabinLen * 0.92f, 0f, roofY, cabinZ - 0.05f, bodyColor, gloss = true, unique = uniqueBody))
         // pilar A/B/C
@@ -209,6 +222,96 @@ object MobilAsset {
                 hub.spin = true
             }
         }
+        // ---- Interior v14: kursi, dashboard, setir ----
+        // Dulu kabin kotak kaca opaque tanpa interior/setir: sopir
+        // pelanggan duduk di dalam kotak, tangan tidak di setir, dan
+        // mobil lalu lintas jalan tanpa sopir. Kaca kini semi
+        // transparan dan interior terlihat dari luar.
+        val hip = driverHip(type)
+        val wheel = wheelCenter(type)
+        val seatColor = col(0x3A3F46)
+        for (sx in listOf(-0.38f, 0.38f)) {
+            detail(b.box(g, 0.54f, 0.13f, 0.52f, sx, 0.50f, hip.z, seatColor))
+            detail(b.box(g, 0.54f, 0.66f, 0.13f, sx, 0.86f, hip.z - 0.30f, seatColor, rx = -8f))
+            detail(b.box(g, 0.30f, 0.16f, 0.09f, sx, 1.24f, hip.z - 0.36f, seatColor, rx = -8f))
+        }
+        if (type != MobilType.PICKUP) {
+            detail(b.box(g, 1.35f, 0.13f, 0.50f, 0f, 0.50f, hip.z - 0.95f, seatColor))
+            detail(b.box(g, 1.35f, 0.60f, 0.13f, 0f, 0.84f, hip.z - 1.22f, seatColor, rx = -8f))
+        }
+        detail(b.box(g, 1.50f, 0.20f, 0.38f, 0f, 0.94f, wheel.z + 0.24f, col(0x26282C)))
+        detail(b.box(g, 0.30f, 0.34f, 0.70f, 0f, 0.52f, hip.z + 0.18f, col(0x26282C)))
+        detail(b.tube(g, Vector3(wheel.x, 0.86f, wheel.z + 0.20f), wheel, 0.028f, Palette.STEEL_DARK))
+        // Lingkar setir segi delapan + jari-jari; tangan sopir di
+        // sisi kiri-kanan lingkar (wheel.x +- 0,17, sama dengan
+        // RideGeometry.handRelHip mobil).
+        for (i in 0 until 8) {
+            val a1 = Math.toRadians(i * 45.0)
+            val a2 = Math.toRadians((i + 1) * 45.0)
+            detail(b.tube(
+                g,
+                Vector3(wheel.x + kotlin.math.cos(a1).toFloat() * 0.19f,
+                    wheel.y + kotlin.math.sin(a1).toFloat() * 0.19f, wheel.z),
+                Vector3(wheel.x + kotlin.math.cos(a2).toFloat() * 0.19f,
+                    wheel.y + kotlin.math.sin(a2).toFloat() * 0.19f, wheel.z),
+                0.021f, col(0x1E2023)
+            ))
+        }
+        detail(b.tube(g, Vector3(wheel.x - 0.17f, wheel.y, wheel.z),
+            Vector3(wheel.x + 0.17f, wheel.y, wheel.z), 0.018f, col(0x1E2023)))
+        detail(b.cylinder(g, 0.055f, 0.06f, wheel.x, wheel.y, wheel.z,
+            Palette.STEEL_DARK, rx = 90f))
+        if (doorOpening) {
+            // Lubang pintu pengemudi gelap di balik panel pintu terpisah
+            // aktor pelanggan: pintu terbuka memperlihatkan kabin,
+            // bukan dinding bodi solid yang ditembus orang.
+            b.box(g, 0.05f, 1.00f, 0.96f, 0.905f, 0.84f, hip.z + 0.28f, col(0x14161A))
+        }
+        driver?.let { look ->
+            // Sopir lalu lintas: badan/kepala terlihat lewat kaca,
+            // tangan tepat di sisi lingkar setir, kaki ke pedal.
+            fun lp(y: Float, rx: Float, rz: Float, z: Float = 0f, x: Float = 0f) =
+                LathePoint(y, rx, rz, z, x)
+            b.lathe(g, listOf(
+                lp(hip.y - 0.08f, 0.145f, 0.120f, hip.z, hip.x),
+                lp(hip.y + 0.10f, 0.155f, 0.125f, hip.z + 0.02f, hip.x),
+                lp(hip.y + 0.30f, 0.172f, 0.130f, hip.z + 0.05f, hip.x),
+                lp(hip.y + 0.46f, 0.168f, 0.122f, hip.z + 0.08f, hip.x),
+                lp(hip.y + 0.54f, 0.120f, 0.095f, hip.z + 0.10f, hip.x)
+            ), 0f, 0f, 0f, look.jacket, segments = 16, tex = "fabric_weave.png")
+            val headY = hip.y + 0.72f
+            val headZ = hip.z + 0.12f
+            b.cylinder(g, 0.045f, 0.12f, hip.x, headY - 0.14f, headZ, look.skin, divisions = 10)
+            b.lathe(g, listOf(
+                lp(headY - 0.11f, 0.045f, 0.055f, headZ + 0.01f, hip.x),
+                lp(headY - 0.04f, 0.078f, 0.089f, headZ, hip.x),
+                lp(headY + 0.03f, 0.082f, 0.092f, headZ, hip.x),
+                lp(headY + 0.09f, 0.066f, 0.076f, headZ - 0.006f, hip.x),
+                lp(headY + 0.125f, 0.004f, 0.004f, headZ - 0.008f, hip.x)
+            ), 0f, 0f, 0f, look.skin, segments = 16)
+            b.lathe(g, listOf(
+                lp(headY + 0.035f, 0.086f, 0.096f, headZ - 0.014f, hip.x),
+                lp(headY + 0.095f, 0.078f, 0.088f, headZ - 0.016f, hip.x),
+                lp(headY + 0.135f, 0.040f, 0.048f, headZ - 0.016f, hip.x),
+                lp(headY + 0.142f, 0.004f, 0.004f, headZ - 0.016f, hip.x)
+            ), 0f, 0f, 0f, col(0x241C16), segments = 16)
+            for (side in listOf(-1f, 1f)) {
+                val shoulder = Vector3(hip.x + side * 0.20f, hip.y + 0.45f, hip.z + 0.08f)
+                val elbow = Vector3(hip.x + side * 0.31f, hip.y + 0.20f, hip.z + 0.24f)
+                val hand = Vector3(wheel.x + side * 0.17f, wheel.y, wheel.z)
+                detail(b.tube(g, shoulder, elbow, 0.048f, look.jacket))
+                detail(b.sphere(g, 0.044f, elbow.x, elbow.y, elbow.z, look.jacket, segW = 10, segH = 8))
+                detail(b.tube(g, elbow, hand, 0.038f, look.jacket))
+                detail(b.sphere(g, 0.042f, hand.x, hand.y, hand.z, look.skin,
+                    sx = 0.85f, sy = 1.15f, sz = 0.9f, segW = 12, segH = 10))
+                val knee = Vector3(hip.x + side * 0.13f, hip.y - 0.04f, hip.z + 0.44f)
+                val foot = Vector3(hip.x + side * 0.14f, 0.20f, hip.z + 0.54f)
+                detail(b.tube(g, Vector3(hip.x + side * 0.09f, hip.y - 0.02f, hip.z + 0.04f),
+                    knee, 0.066f, look.pants))
+                detail(b.tube(g, knee, foot, 0.048f, look.pants))
+            }
+        }
+
         // LOD v9: part kecil non-inti jadi detail 1 (dilewati >jarak
         // detail), kecuali lampu (menyala malam) dan roda berputar.
         for (part in g.parts) {

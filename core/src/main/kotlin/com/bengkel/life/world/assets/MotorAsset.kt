@@ -197,8 +197,14 @@ object MotorAsset {
         // standar samping
         detail(b.tube(g, Vector3(-0.14f, 0.34f, -0.18f), Vector3(-0.34f, 0.02f, -0.30f), 0.022f, Palette.STEEL_DARK))
 
-        rider?.let { addRider(b, g, it, seatZ = -0.28f, isPassenger = false) }
-        passenger?.let { addRider(b, g, it, seatZ = -0.78f, isPassenger = true) }
+        // Pijakan kaki penumpang (v14: dulu kaki penumpang melayang).
+        if (passenger != null) {
+            for (side in listOf(-1f, 1f)) {
+                detail(b.box(g, 0.18f, 0.04f, 0.12f, side * 0.25f, 0.42f, -0.60f, Palette.BLACK))
+            }
+        }
+        rider?.let { addRider(b, g, it, seatZ = -0.28f, isPassenger = false, matic = matic) }
+        passenger?.let { addRider(b, g, it, seatZ = -0.78f, isPassenger = true, matic = matic) }
         // LOD v9: part sangat kecil jadi detail 1, kecuali lampu/roda.
         for (part in g.parts) {
             if (part.detailLevel == 0 && part.radius < 0.22f &&
@@ -210,9 +216,12 @@ object MotorAsset {
         return g
     }
 
+    /** Titik grip stang (tangan pengendara wajib di sini). */
+    fun grip(side: Float): Vector3 = Vector3(side * 0.29f, 1.08f, 0.41f)
+
     private fun addRider(
         b: AssetBuilder, g: AssetGroup, look: PengendaraLook,
-        seatZ: Float, isPassenger: Boolean
+        seatZ: Float, isPassenger: Boolean, matic: Boolean = true
     ) {
         val hipY = 0.98f
         val lean = if (isPassenger) 4f else 12f
@@ -297,7 +306,7 @@ object MotorAsset {
                 hand = Vector3(side * 0.16f, 0.90f, -0.96f)
             } else {
                 elbow = Vector3(side * 0.275f, hipY + 0.18f, seatZ + 0.34f)
-                hand = Vector3(side * 0.29f, 1.09f, 0.41f)
+                hand = grip(side).add(0f, 0.01f, 0f)
             }
             b.tube(g, shoulder, elbow, 0.050f, look.jacket)
             b.sphere(g, 0.046f, elbow.x, elbow.y, elbow.z, look.jacket, segW = 12, segH = 10)
@@ -322,10 +331,12 @@ object MotorAsset {
         for (side in listOf(-1f, 1f)) {
             val hip = Vector3(side * 0.095f, hipY - 0.03f, seatZ + 0.04f)
             val knee = Vector3(side * 0.185f, 0.72f, seatZ + 0.42f)
-            val foot = if (isPassenger) {
-                Vector3(side * 0.24f, 0.46f, seatZ + 0.18f)
-            } else {
-                Vector3(side * 0.20f, 0.36f, 0.16f)
+            // Kaki tepat di pijakan: dek matic / pijakan lipat bebek /
+            // pijakan penumpang (v14, dulu kaki bebek melayang).
+            val foot = when {
+                isPassenger -> Vector3(side * 0.25f, 0.46f, -0.60f)
+                matic -> Vector3(side * 0.20f, 0.36f, 0.16f)
+                else -> Vector3(side * 0.26f, 0.38f, -0.05f)
             }
             b.tube(g, hip, knee, 0.070f, look.pants)
             b.sphere(g, 0.060f, knee.x, knee.y, knee.z, look.pants, segW = 12, segH = 10)

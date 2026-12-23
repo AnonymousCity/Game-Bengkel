@@ -113,6 +113,36 @@ class AssetPart(
      */
     val jointOffset: Vector3 = Vector3()
     val jointEuler: Vector3 = Vector3()
+
+    /**
+     * Pose berkendara v14 (diisi WargaAsset dari IK dua tulang):
+     * sudut absolut segmen ini saat naik motor (rideType 1) / menyetir
+     * mobil (rideType 2), NaN = part tidak ikut pose berkendara.
+     * poseKind 4 memakai ride*Rx/Rz untuk bahu dan ride*ForeRx/Rz untuk
+     * arah absolut lengan bawah; poseKind 2 memakai ride*Translate
+     * (posisi lutut) selain sudut betisnya.
+     */
+    var rideMotorRx: Float = Float.NaN
+    var rideMotorRz: Float = Float.NaN
+    var rideMotorForeRx: Float = Float.NaN
+    var rideMotorForeRz: Float = Float.NaN
+    var rideCarRx: Float = Float.NaN
+    var rideCarRz: Float = Float.NaN
+    var rideCarForeRx: Float = Float.NaN
+    var rideCarForeRz: Float = Float.NaN
+    var rideMotorTranslate: Vector3? = null
+    var rideCarTranslate: Vector3? = null
+    /** Hanya digambar saat naik motor (helm pelanggan). */
+    var rideOnlyMotor: Boolean = false
+    /** Disembunyikan saat berkendara (HP/gelas kopi di tangan). */
+    var rideHide: Boolean = false
+
+    fun rideRx(type: Int): Float = if (type == 1) rideMotorRx else rideCarRx
+    fun rideRz(type: Int): Float = if (type == 1) rideMotorRz else rideCarRz
+    fun rideForeRx(type: Int): Float = if (type == 1) rideMotorForeRx else rideCarForeRx
+    fun rideForeRz(type: Int): Float = if (type == 1) rideMotorForeRz else rideCarForeRz
+    fun rideTranslate(type: Int): Vector3? =
+        if (type == 1) rideMotorTranslate else rideCarTranslate
 }
 
 /**
@@ -124,6 +154,18 @@ class AssetGroup {
     val position = Vector3()
     var yawDeg: Float = 0f
     var rollDeg: Float = 0f
+    /** Condong badan ke depan (derajat, + = ke +Z lokal) saat berkendara v14. */
+    var pitchDeg: Float = 0f
+    /**
+     * Pose berkendara v14: 0 = pose biasa/duduk kursi, 1 = penuh
+     * memegang grip stang (rideType 1) atau setir (rideType 2).
+     * Nilai di antaranya untuk transisi naik/turun kendaraan.
+     */
+    var poseRide: Float = 0f
+        set(value) { field = value.coerceIn(0f, 1f) }
+    var rideType: Int = 0
+    /** Tinggi pinggul lokal (diisi WargaAsset) untuk menaruh badan di jok. */
+    var hipHeight: Float = 0.92f
     var scaleFactor: Float = 1f
     var bobAmp: Float = 0f
 
@@ -163,45 +205,93 @@ class AssetGroup {
         // jadi ini memangkas beberapa perkalian matriks per part per frame
         // tanpa mengubah hasil (identitas memang tidak mengubah matriks).
         for (part in parts) {
+            val ride = if (rideType != 0 && !part.rideRx(rideType).isNaN()) poseRide else 0f
             val swingDeg = if (swing > 0f && part.swingAmp != 0f)
-                sin(time * 7f + part.swingPhase) * part.swingAmp * swing * (1f - poseSit) else 0f
+                sin(time * 7f + part.swingPhase) * part.swingAmp * swing *
+                    (1f - poseSit) * (1f - ride) else 0f
             // Pose duduk: paha berputar -88 derajat (horizontal ke depan),
             // lengan turun -30 derajat ke pangkuan, betis tetap vertikal.
-            val sitDeg = when (part.poseKind) {
+            // Pose berkendara menggantikannya secara bertahap (ride 0..1).
+            val rawSitDeg = when (part.poseKind) {
                 1 -> -88f * poseSit
                 3, 4 -> -30f * poseSit
                 else -> 0f
             }
+            val sitDeg = rawSitDeg * (1f - ride)
+            fun lerp(a: Float, b: Float): Float = a + (b - a) * ride
             // poseKind 4 (lengan bawah/tangan): euler.x adalah tekukan
             // siku RELATIF, diterapkan setelah sendi di bawah; ayunan
-            // bahu + pose duduk tetap dari pivot bahu di sini.
-            val rx = (if (part.poseKind == 4) 0f else part.euler.x) +
-                swingDeg + sitDeg + if (part.spin) wheelSpinDeg else 0f
+            // bahu + pose duduk tetap dari pivot bahu di sini. Saat
+            // berkendara, arah bahu & lengan bawah absolut dari IK
+            // supaya telapak tepat di grip stang / setir.
+            val rx = when {
+                part.poseKind == 4 && ride > 0f ->
+                    lerp(rawSitDeg + swingDeg, part.rideRx(rideType))
+                part.poseKind == 4 -> 0f
+                ride > 0f -> lerp(
+                    part.euler.x + swingDeg + rawSitDeg, part.rideRx(rideType)
+                )
+                else -> part.euler.x + swingDeg + sitDeg
+            } + if (part.spin) wheelSpinDeg else 0f
             val m = part.instance.transform
                 .setToTranslation(position.x, position.y + bob, position.z)
             if (yawDeg != 0f) m.rotate(Vector3.Y, yawDeg)
+            if (pitchDeg != 0f) m.rotate(Vector3.X, pitchDeg)
             if (rollDeg != 0f) m.rotate(Vector3.Z, rollDeg)
             if (scaleFactor != 1f) m.scale(scaleFactor, scaleFactor, scaleFactor)
             m.translate(part.pos)
             // Betis/sepatu saat duduk: bergeser ke depan lutut (+Z lokal)
             // dan naik, supaya tetap vertikal dari lutut sampai lantai
-            // walau pinggul sudah turun ke dudukan kursi.
-            if (part.poseKind == 2 && poseSit > 0f) {
-                m.translate(0f, 0.40f * poseSit, 0.44f * poseSit)
+            // walau pinggul sudah turun ke dudukan kursi. Saat
+            // berkendara bergeser ke posisi lutut IK (kaki di footstep /
+            // pedal, bukan menembus bodi).
+            if (part.poseKind == 2 && (poseSit > 0f || ride > 0f)) {
+                val rt = part.rideTranslate(rideType)
+                if (ride > 0f && rt != null) {
+                    m.translate(
+                        rt.x * ride,
+                        (0.40f * poseSit) * (1f - ride) + rt.y * ride,
+                        (0.44f * poseSit) * (1f - ride) + rt.z * ride
+                    )
+                } else if (poseSit > 0f) {
+                    m.translate(0f, 0.40f * poseSit, 0.44f * poseSit)
+                }
             }
             if (rx != 0f) m.rotate(Vector3.X, rx)
             if (part.poseKind == 4) {
-                // Frame lengan atas -> siku -> tekukan lengan bawah.
-                if (part.jointEuler.x != 0f) m.rotate(Vector3.X, part.jointEuler.x)
-                if (part.jointEuler.y != 0f) m.rotate(Vector3.Y, part.jointEuler.y)
-                if (part.jointEuler.z != 0f) m.rotate(Vector3.Z, part.jointEuler.z)
-                m.translate(part.jointOffset)
-                if (part.euler.x != 0f) m.rotate(Vector3.X, part.euler.x)
-                if (part.euler.y != 0f) m.rotate(Vector3.Y, part.euler.y)
-                if (part.euler.z != 0f) m.rotate(Vector3.Z, part.euler.z)
+                if (ride > 0f) {
+                    // Frame bahu (IK) -> siku -> arah absolut lengan bawah.
+                    val shRz = lerp(part.jointEuler.z, part.rideRz(rideType))
+                    if (shRz != 0f) m.rotate(Vector3.Z, shRz)
+                    m.translate(part.jointOffset)
+                    // Lepas rotasi bahu, pasang arah absolut lengan bawah
+                    // (telapak berakhir tepat di grip/setir).
+                    if (shRz != 0f) m.rotate(Vector3.Z, -shRz)
+                    if (rx != 0f) m.rotate(Vector3.X, -rx)
+                    val foreRx = lerp(
+                        rawSitDeg + part.euler.x,
+                        part.rideForeRx(rideType)
+                    )
+                    val foreRz = lerp(
+                        part.jointEuler.z + part.euler.z, part.rideForeRz(rideType)
+                    )
+                    if (foreRx != 0f) m.rotate(Vector3.X, foreRx)
+                    if (foreRz != 0f) m.rotate(Vector3.Z, foreRz)
+                } else {
+                    // Frame lengan atas -> siku -> tekukan lengan bawah.
+                    if (part.jointEuler.x != 0f) m.rotate(Vector3.X, part.jointEuler.x)
+                    if (part.jointEuler.y != 0f) m.rotate(Vector3.Y, part.jointEuler.y)
+                    if (part.jointEuler.z != 0f) m.rotate(Vector3.Z, part.jointEuler.z)
+                    m.translate(part.jointOffset)
+                    if (part.euler.x != 0f) m.rotate(Vector3.X, part.euler.x)
+                    if (part.euler.y != 0f) m.rotate(Vector3.Y, part.euler.y)
+                    if (part.euler.z != 0f) m.rotate(Vector3.Z, part.euler.z)
+                }
             } else {
                 if (part.euler.y != 0f) m.rotate(Vector3.Y, part.euler.y)
-                if (part.euler.z != 0f) m.rotate(Vector3.Z, part.euler.z)
+                val rz = if (ride > 0f) lerp(part.euler.z, part.rideRz(rideType))
+                    else part.euler.z
+                if (rz != 0f) m.rotate(Vector3.Z, rz)
             }
             val po = part.pivotOffset
             if (po.x != 0f || po.y != 0f || po.z != 0f) m.translate(po)
@@ -248,8 +338,15 @@ class AssetGroup {
             return cachedBaseBoundingRadius * scaleFactor + 0.5f
         }
 
+    /** Part helm/HP mengikuti pose berkendara (v14), bukan LOD jarak. */
+    private fun rideVisible(part: AssetPart): Boolean = when {
+        part.rideOnlyMotor -> rideType == 1 && poseRide >= 0.5f
+        part.rideHide -> poseRide < 0.5f
+        else -> true
+    }
+
     fun render(batch: ModelBatch, environment: Environment) {
-        for (part in parts) batch.render(part.instance, environment)
+        for (part in parts) if (rideVisible(part)) batch.render(part.instance, environment)
     }
 
     /**
@@ -272,10 +369,11 @@ class AssetGroup {
         val skipDetail1 = distSq > detail1Sq
         val skipDetail2 = distSq > detail2Sq
         if (!skipDetail1 && !skipDetail2) {
-            for (part in parts) batch.render(part.instance, environment)
+            for (part in parts) if (rideVisible(part)) batch.render(part.instance, environment)
             return
         }
         for (part in parts) {
+            if (!rideVisible(part)) continue
             val dl = part.detailLevel
             if (dl == 2 && skipDetail2) continue
             if (dl == 1 && skipDetail1) continue

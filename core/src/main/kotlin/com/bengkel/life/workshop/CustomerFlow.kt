@@ -18,12 +18,23 @@ object CustomerFlow {
         // yang menunggu duduk di ruang tunggu (WAITING_SEATED) lalu
         // kembali ke kendaraannya untuk pindah ke bay saat gilirannya.
         CustomerPhase.ARRIVING to setOf(CustomerPhase.EXITING_VEHICLE, CustomerPhase.LEAVING),
+        // v14: EXITING -> TO_VEHICLE untuk kesabaran habis saat tiba.
+        // Dulu transisi ini ditolak sehingga pelanggan yang kesabarannya
+        // habis saat masuk macet selamanya di pintu kendaraan dan
+        // mengunci antrean berikutnya (laporan "NPC tidak turun").
         CustomerPhase.EXITING_VEHICLE to setOf(
-            CustomerPhase.TO_CASHIER_EXPLAIN, CustomerPhase.TO_SEAT
+            CustomerPhase.TO_CASHIER_EXPLAIN, CustomerPhase.TO_SEAT,
+            CustomerPhase.TO_VEHICLE
         ),
-        CustomerPhase.TO_CASHIER_EXPLAIN to setOf(CustomerPhase.AT_CASHIER_EXPLAIN),
-        CustomerPhase.AT_CASHIER_EXPLAIN to setOf(CustomerPhase.TO_SEAT),
-        CustomerPhase.TO_SEAT to setOf(CustomerPhase.WAITING_SEATED),
+        CustomerPhase.TO_CASHIER_EXPLAIN to setOf(
+            CustomerPhase.AT_CASHIER_EXPLAIN, CustomerPhase.TO_VEHICLE
+        ),
+        CustomerPhase.AT_CASHIER_EXPLAIN to setOf(
+            CustomerPhase.TO_SEAT, CustomerPhase.TO_VEHICLE
+        ),
+        CustomerPhase.TO_SEAT to setOf(
+            CustomerPhase.WAITING_SEATED, CustomerPhase.TO_VEHICLE
+        ),
         CustomerPhase.WAITING_SEATED to setOf(
             CustomerPhase.IN_SERVICE, CustomerPhase.TO_VEHICLE
         ),
@@ -32,7 +43,8 @@ object CustomerFlow {
         CustomerPhase.AT_CASHIER_PAY to setOf(CustomerPhase.TO_VEHICLE),
         CustomerPhase.TO_VEHICLE to setOf(CustomerPhase.ENTERING_VEHICLE),
         CustomerPhase.ENTERING_VEHICLE to setOf(
-            CustomerPhase.LEAVING, CustomerPhase.ARRIVING
+            CustomerPhase.LEAVING, CustomerPhase.ARRIVING,
+            CustomerPhase.TO_VEHICLE
         ),
         CustomerPhase.LEAVING to setOf(CustomerPhase.DONE),
         CustomerPhase.DONE to emptySet()
