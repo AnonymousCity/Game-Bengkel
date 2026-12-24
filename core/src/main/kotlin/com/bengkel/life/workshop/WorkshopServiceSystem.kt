@@ -123,7 +123,7 @@ class WorkshopServiceSystem(
         if (exitGateOrderId == orderId) exitGateOrderId = null
     }
 
-    var lastStatusMessage: String = "Bengkel masih TUTUP. Tekan tombol BUKA BENGKEL untuk mulai menerima pelanggan."
+    var lastStatusMessage: String = "Bengkel masih TUTUP. Tekan tombol BUKA hijau di kanan untuk mulai menerima pelanggan."
         private set
 
     /** Bengkel buka/tutup: pelanggan hanya datang saat buka. Awal game tutup. */
@@ -231,7 +231,7 @@ class WorkshopServiceSystem(
         "Paman Darma" to "Lalu ada sewa bulanan ${fmtRp(economy.monthlyRentCost)} di akhir Hari 30, 60, 90, dan seterusnya. Listrik dan gaji karyawan dibayar harian, jadi jangan sampai uang kosong.",
         playerName to "Kalau uangku belum cukup pas jatuh tempo, bagaimana, Paman?",
         "Paman Darma" to "Kekurangannya dicatat sebagai tunggakan, bukan langsung bangkrut. Tapi jangan dibiarkan menumpuk — lunasi lewat aplikasi Bank di HP-mu begitu ada rezeki. Utang lama ayahmu juga masih ${fmtRp(economy.debt)}, cicil pelan-pelan.",
-        "Paman Darma" to "Untuk sekarang bengkelnya masih TUTUP, papan TUTUP masih tergantung di depan. Kalau sudah siap, tekan tombol BUKA BENGKEL, lalu layani pelanggan pertamamu. Paman ada di sekitar sini kalau kamu mau bertanya lagi.",
+        "Paman Darma" to "Untuk sekarang bengkelnya masih TUTUP, papan TUTUP masih tergantung di depan. Kalau sudah siap, tekan tombol BUKA hijau di kanan, lalu layani pelanggan pertamamu. Paman ada di sekitar sini kalau kamu mau bertanya lagi.",
         playerName to "Siap, Paman. Aku lanjutkan bengkel Ayah. Doakan lancar ya!"
     )
 
@@ -255,7 +255,7 @@ class WorkshopServiceSystem(
             return false
         }
         introDone = true
-        lastStatusMessage = "Paman Darma: \"Nah, sekarang buka bengkelnya. Tekan tombol BUKA BENGKEL di kanan atas!\""
+        lastStatusMessage = "Paman Darma: \"Nah, sekarang buka bengkelnya. Tekan tombol BUKA hijau di kanan!\""
         saveCurrentProgress()
         return true
     }

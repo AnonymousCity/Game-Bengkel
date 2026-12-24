@@ -27,6 +27,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
+import com.badlogic.gdx.scenes.scene2d.ui.Slider
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.badlogic.gdx.scenes.scene2d.ui.TextField
 import com.badlogic.gdx.scenes.scene2d.ui.Touchpad
@@ -50,7 +51,11 @@ import com.bengkel.life.story.NpcId
 import com.bengkel.life.audio.MusicManager
 import com.bengkel.life.ui.GameFont
 import com.bengkel.life.ui.GameSettings
+import com.bengkel.life.ui.HudCustomization
+import com.bengkel.life.ui.HudElementId
 import com.bengkel.life.ui.HudLayout
+import com.bengkel.life.ui.HudPlacement
+import com.bengkel.life.ui.HudSettingsStore
 import com.bengkel.life.ui.ToastState
 import com.bengkel.life.ui.fmtRp
 import com.bengkel.life.world.CityLocation
@@ -151,6 +156,90 @@ class GameScreen(
             Texture(pixmap).also { pixmap.dispose() }
         }
 
+    /** Garis tebal berujung bulat pada pixmap (stempel lingkaran). */
+    private fun thickLine(
+        pixmap: Pixmap, x1: Float, y1: Float, x2: Float, y2: Float,
+        radius: Float, color: Color
+    ) {
+        pixmap.setColor(color)
+        val steps = maxOf(2, (kotlin.math.hypot(x2 - x1, y2 - y1) / 2f).toInt())
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            pixmap.fillCircle(
+                (x1 + (x2 - x1) * t).toInt(), (y1 + (y2 - y1) * t).toInt(),
+                radius.toInt().coerceAtLeast(1)
+            )
+        }
+    }
+
+    /**
+     * Tombol bulat semi-transparan berikon gambar original (digambar
+     * prosedural, bukan menyalin ikon game lain): kind 0 = kunci
+     * inggris putih untuk AKSI, kind 1 = orang berlari putih untuk
+     * LARI. Tanpa teks, sesuai koreksi pengguna 14.1.1.
+     */
+    private fun iconCircle(size: Int, color: Color, kind: Int): Texture =
+        cachedTexture("ic$kind-$size:" + colorKey(color)) {
+            val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888)
+            pixmap.blending = Pixmap.Blending.None
+            pixmap.setColor(Color.CLEAR); pixmap.fill()
+            pixmap.setColor(lighten(color, 0.35f))
+            pixmap.fillCircle(size / 2, size / 2, size / 2 - 2)
+            pixmap.setColor(color)
+            pixmap.fillCircle(size / 2, size / 2, size / 2 - 7)
+            // Koordinat ikon dirancang di kanvas 120, diskalakan ke size.
+            val s = size / 120f
+            fun x(v: Float) = v * s
+            val white = Color(1f, 1f, 1f, 0.96f)
+            if (kind == 0) {
+                // Kunci inggris miring: gagang + kepala rahang terbuka.
+                thickLine(pixmap, x(42f), x(80f), x(74f), x(48f), x(8f), white)
+                pixmap.setColor(white)
+                pixmap.fillCircle(x(40f).toInt(), x(82f).toInt(), x(10f).toInt())
+                pixmap.fillCircle(x(84f).toInt(), x(36f).toInt(), x(19f).toInt())
+                // Lubang + celah rahang dipotong warna latar tombol.
+                pixmap.setColor(color)
+                pixmap.fillCircle(x(86f).toInt(), x(34f).toInt(), x(10.5f).toInt())
+                pixmap.fillTriangle(
+                    x(84f).toInt(), x(36f).toInt(),
+                    x(94f).toInt(), x(2f).toInt(),
+                    x(122f).toInt(), x(28f).toInt()
+                )
+            } else {
+                // Orang berlari menghadap kanan + garis gerak di belakang.
+                val streak = Color(1f, 1f, 1f, 0.85f)
+                thickLine(pixmap, x(12f), x(46f), x(32f), x(46f), x(3.5f), streak)
+                thickLine(pixmap, x(8f), x(62f), x(27f), x(62f), x(3.5f), streak)
+                thickLine(pixmap, x(14f), x(78f), x(31f), x(78f), x(3.5f), streak)
+                // Kaki belakang menjulur ke belakang, kaki depan melangkah.
+                thickLine(pixmap, x(57f), x(63f), x(41f), x(79f), x(7f), white)
+                thickLine(pixmap, x(41f), x(79f), x(27f), x(93f), x(6.5f), white)
+                thickLine(pixmap, x(57f), x(63f), x(77f), x(74f), x(7f), white)
+                thickLine(pixmap, x(77f), x(74f), x(73f), x(96f), x(6.5f), white)
+                thickLine(pixmap, x(73f), x(97f), x(86f), x(97f), x(5f), white)
+                // Badan condong ke depan.
+                thickLine(pixmap, x(70f), x(39f), x(57f), x(63f), x(8.5f), white)
+                // Lengan belakang dan depan menekuk berlawanan kaki.
+                thickLine(pixmap, x(67f), x(47f), x(51f), x(57f), x(6f), white)
+                thickLine(pixmap, x(51f), x(57f), x(59f), x(70f), x(5.5f), white)
+                thickLine(pixmap, x(67f), x(47f), x(85f), x(55f), x(6f), white)
+                thickLine(pixmap, x(85f), x(55f), x(77f), x(69f), x(5.5f), white)
+                // Kepala.
+                pixmap.setColor(white)
+                pixmap.fillCircle(x(79f).toInt(), x(27f).toInt(), x(10f).toInt())
+            }
+            // Klip: potongan rahang tidak boleh meluber keluar lingkaran.
+            pixmap.setColor(Color.CLEAR)
+            val center = size / 2f
+            val maxR = center - 2f
+            for (py in 0 until size) for (px in 0 until size) {
+                val dx = px + 0.5f - center
+                val dy = py + 0.5f - center
+                if (dx * dx + dy * dy > maxR * maxR) pixmap.drawPixel(px, py)
+            }
+            Texture(pixmap).also { pixmap.dispose() }
+        }
+
     /** Isi persegi membulat pada pixmap (untuk kartu gradasi + border). */
     private fun fillRoundedRect(pixmap: Pixmap, x: Int, y: Int, w: Int, h: Int, r: Int) {
         val rr = r.coerceAtMost(minOf(w, h) / 2)
@@ -199,6 +288,35 @@ class GameScreen(
                 setColor(Color.CLEAR); fill()
                 setColor(color)
                 fillRoundedRect(this, 0, 0, size, size, radius)
+            }
+            val tex = Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
+            NinePatchDrawable(NinePatch(tex, radius, radius, radius, radius)).apply {
+                minWidth = radius * 2f
+                minHeight = radius * 2f
+            }
+        }
+
+    /** Bingkai garis membulat saja (tengah transparan): penanda elemen Atur HUD. */
+    private fun outlineDrawable(color: Color, radius: Int = 14, thickness: Float = 3f): NinePatchDrawable =
+        drawableCache.getOrPut("ol$radius:$thickness:" + colorKey(color)) {
+            val size = 96
+            val pixmap = Pixmap(size, size, Pixmap.Format.RGBA8888)
+            pixmap.blending = Pixmap.Blending.None
+            pixmap.setColor(Color.CLEAR); pixmap.fill()
+            val half = size / 2f
+            val r = radius.toFloat()
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    val qx = kotlin.math.abs(x + 0.5f - half) - (half - r)
+                    val qy = kotlin.math.abs(y + 0.5f - half) - (half - r)
+                    val ax = maxOf(qx, 0f); val ay = maxOf(qy, 0f)
+                    val dist = kotlin.math.sqrt(ax * ax + ay * ay) +
+                        minOf(maxOf(qx, qy), 0f) - r
+                    if (dist <= 0f && dist > -thickness) {
+                        pixmap.setColor(color)
+                        pixmap.drawPixel(x, y)
+                    }
+                }
             }
             val tex = Texture(pixmap).also { pixmap.dispose(); textures.add(it) }
             NinePatchDrawable(NinePatch(tex, radius, radius, radius, radius)).apply {
@@ -361,6 +479,22 @@ class GameScreen(
     private val stylePhoneSmall = themedBtnStyle(Color(0.16f, 0.42f, 0.70f, 0.97f), smallFont)
     private val styleSlot = themedBtnStyle(Color(0.20f, 0.26f, 0.36f, 0.97f), smallFont)
     private val styleSlotSel = themedBtnStyle(Color(0.88f, 0.50f, 0.10f, 0.98f), smallFont)
+    // 14.1.1: tombol HUD kecil semi-transparan ala referensi pengguna
+    // (tata letak original): kotak membulat mungil di kanan atas,
+    // tumpukan bulat di kanan bawah, hotbar slot di bawah tengah.
+    private val hudIconFont: BitmapFont = GameFont.create(15f)
+    private fun hudIconStyle(base: Color) = themedBtnStyle(
+        Color(base.r, base.g, base.b, 0.72f), hudIconFont
+    )
+    private val styleHudOrange = hudIconStyle(Color(0.88f, 0.48f, 0.10f, 1f))
+    private val styleHudBlue = hudIconStyle(Color(0.16f, 0.42f, 0.70f, 1f))
+    private val styleHudTeal = hudIconStyle(Color(0.10f, 0.52f, 0.56f, 1f))
+    private val styleHudDark = hudIconStyle(Color(0.16f, 0.20f, 0.28f, 1f))
+    private val styleHudGreen = hudIconStyle(Color(0.13f, 0.55f, 0.28f, 1f))
+    private val styleHudRed = hudIconStyle(Color(0.68f, 0.20f, 0.16f, 1f))
+    private val styleHudYellow = hudIconStyle(Color(0.78f, 0.58f, 0.08f, 1f))
+    private val styleHotbar = hudIconStyle(Color(0.10f, 0.14f, 0.20f, 1f))
+    private val styleHotbarFilled = hudIconStyle(Color(0.55f, 0.34f, 0.10f, 1f))
 
     private val labelStyle = Label.LabelStyle(hudFont, Color.WHITE)
     private val smallStyle = Label.LabelStyle(smallFont, Color(0.88f, 0.92f, 0.97f, 1f))
@@ -379,6 +513,33 @@ class GameScreen(
     private val interactButton: TextButton
     private val sprintButton: TextButton
     private val openCloseButton: TextButton
+    private val questButton: TextButton
+    private val phoneButton: TextButton
+    private val tasButton: TextButton
+    private val manageButton: TextButton
+    private val pauseButton: TextButton
+    private val hotbarTableHud = Table()
+
+    // Atur HUD (14.1.1): layout tersimpan + salinan kerja saat editor
+    // terbuka. Elemen digeser lewat handle transparan di atasnya,
+    // jadi tombol aslinya tidak pernah memicu aksi selama mengedit.
+    private var hudSavedLayout: Map<HudElementId, HudPlacement> = HudSettingsStore.load()
+    private var hudEditLayout: MutableMap<HudElementId, HudPlacement> =
+        hudSavedLayout.toMutableMap()
+    /** Layout yang sedang tampil (tersimpan, salinan editor, atau contoh). */
+    private var hudActiveLayout: Map<HudElementId, HudPlacement> = hudSavedLayout
+    private var isHudEditOpen = false
+    private var hudEditSelected: HudElementId = HudElementId.ACTION
+    private val hudElementActors = mutableMapOf<HudElementId, Actor>()
+    private val hudEditHandles = mutableMapOf<HudElementId, Table>()
+    private val hudEditBackdrop = Table()
+    private lateinit var hudEditOverlay: Table
+    private val hudEditSelectedLabel = Label("", labelStyle)
+    private val hudEditScaleValue = Label("", smallStyle)
+    private val hudEditAlphaValue = Label("", smallStyle)
+    private lateinit var hudEditScaleSlider: Slider
+    private lateinit var hudEditAlphaSlider: Slider
+    private var hudEditUpdatingSliders = false
 
     private val clockLabel: Label
     private val moneyLabel: Label
@@ -432,6 +593,7 @@ class GameScreen(
     private val bubblePanel = Table()
     private val bubbleLabel = Label("", notifTextStyle).apply { setWrap(true) }
     private val lockableButtons = mutableListOf<Actor>()
+    private val hotbarButtons = mutableListOf<TextButton>()
     private var wasPlayerLocked = false
     private val bubbleWorldPos = Vector3()
     private val bubbleStagePos = Vector2()
@@ -493,6 +655,14 @@ class GameScreen(
     private val wartegOverlay: Table
     private val wartegContentTable = Table()
     private var isWartegOpen = false
+    // Panel quest 14.1.1: objective/status/level pindah ke sini, dibuka
+    // lewat tombol QUEST tersendiri, tidak menumpuk di kiri atas.
+    private val questOverlay: Table
+    private var isQuestOpen = false
+    private val questInfoLabel = Label("", compactWhiteStyle).apply { setWrap(true) }
+    private val darahValueLabel = Label("", compactWhiteStyle).apply { setAlignment(Align.right) }
+    private val makanValueLabel = Label("", compactWhiteStyle).apply { setAlignment(Align.right) }
+    private val minumValueLabel = Label("", compactWhiteStyle).apply { setAlignment(Align.right) }
     // Bar survival 14.1.0 di panel info HUD.
     private val survivalLabel = Label("", compactWhiteStyle).apply { setWrap(true) }
     private val makanFill = Image(roundedDrawable(Color(0.95f, 0.62f, 0.18f, 1f), 6)).apply { setOrigin(0f, 0f) }
@@ -533,7 +703,7 @@ class GameScreen(
     private var fpsWindowSeconds = 0f
 
     private val anyOverlayOpen: Boolean
-        get() = isManagementOpen || isPhoneOpen || isInventoryOpen || isShopOpen || isWartegOpen || isPaused || isDialogueOpen || isNameOpen
+        get() = isManagementOpen || isPhoneOpen || isInventoryOpen || isShopOpen || isWartegOpen || isQuestOpen || isPaused || isDialogueOpen || isNameOpen || isHudEditOpen
 
     init {
         lookSensitivity = GameSettings.sensitivity
@@ -550,8 +720,8 @@ class GameScreen(
         world3D.setWorkshopOpenVisual(serviceSystem.isWorkshopOpen)
 
         val touchpadStyle = Touchpad.TouchpadStyle(
-            TextureRegionDrawable(TextureRegion(circle(200, Color(0.08f, 0.13f, 0.20f, 0.42f)))),
-            TextureRegionDrawable(TextureRegion(circle(80, Color(0.95f, 0.55f, 0.15f, 0.90f))))
+            TextureRegionDrawable(TextureRegion(circle(200, Color(0.08f, 0.13f, 0.20f, 0.30f)))),
+            TextureRegionDrawable(TextureRegion(circle(80, Color(0.95f, 0.55f, 0.15f, 0.82f))))
         )
         touchpad = Touchpad(12f, touchpadStyle)
 
@@ -611,18 +781,22 @@ class GameScreen(
         // v9.1): area gelap overlay memblokir sentuh, guard ini
         // pertahanan kedua. PAUSE tetap bisa saat terkunci servis
         // (anyOverlayOpen false) supaya tidak soft-lock.
-        val phoneButton = hudButton("HP", styleOrange) { if (!anyOverlayOpen) togglePhone() }
-        val tasButton = hudButton("TAS", styleBlue) { if (!anyOverlayOpen) toggleInventory() }
-        val manageButton = hudButton("KELOLA", styleBlue) { if (!anyOverlayOpen) toggleManagementPanel() }
-        lockableButtons.addAll(listOf(phoneButton, tasButton, manageButton))
-        val pauseButton = hudButton("PAUSE", styleDark) { if (!anyOverlayOpen) togglePause(true) }
-        openCloseButton = hudButton("BUKA BENGKEL", styleGreen) { if (!anyOverlayOpen) toggleWorkshopOpen() }
+        questButton = hudButton("QUEST", styleHudYellow) { if (!anyOverlayOpen) toggleQuest(true) }
+        phoneButton = hudButton("HP", styleHudOrange) { if (!anyOverlayOpen) togglePhone() }
+        tasButton = hudButton("TAS", styleHudBlue) { if (!anyOverlayOpen) toggleInventory() }
+        manageButton = hudButton("KELOLA", styleHudTeal) { if (!anyOverlayOpen) toggleManagementPanel() }
+        listOf(questButton, phoneButton, tasButton, manageButton).forEach { it.label.setWrap(false) }
+        lockableButtons.addAll(listOf(questButton, phoneButton, tasButton, manageButton))
+        pauseButton = hudButton("II", styleHudDark) { if (!anyOverlayOpen) togglePause(true) }
+        openCloseButton = hudButton("BUKA", styleHudGreen) { if (!anyOverlayOpen) toggleWorkshopOpen() }
 
+        // AKSI/LARI berikon gambar (kunci inggris / orang berlari),
+        // bukan teks, sesuai koreksi pengguna.
         interactButton = TextButton(
-            "AKSI",
+            "",
             btnStyle(
-                circle(120, Color(0.16f, 0.68f, 0.34f, 0.92f)), btnFont,
-                circle(120, Color(0.09f, 0.42f, 0.20f, 0.95f))
+                iconCircle(144, Color(0.16f, 0.68f, 0.34f, 0.78f), 0), btnFont,
+                iconCircle(144, Color(0.09f, 0.42f, 0.20f, 0.90f), 0)
             )
         ).apply {
             addListener(object : ChangeListener() {
@@ -633,10 +807,10 @@ class GameScreen(
         }
         // Tombol LARI: tahan untuk lari, lepas untuk jalan biasa
         sprintButton = TextButton(
-            "LARI",
+            "",
             btnStyle(
-                circle(100, Color(0.90f, 0.50f, 0.12f, 0.92f)), smallFont,
-                circle(100, Color(0.58f, 0.30f, 0.06f, 0.95f))
+                iconCircle(120, Color(0.90f, 0.50f, 0.12f, 0.74f), 1), smallFont,
+                iconCircle(120, Color(0.58f, 0.30f, 0.06f, 0.90f), 1)
             )
         ).apply {
             addListener(object : InputListener() {
@@ -651,53 +825,69 @@ class GameScreen(
             })
         }
 
-        // ---- Panel info + objective: SATU kolom teks vertikal ke bawah ----
-        // Semua baris tersusun menurun dalam satu panel sempit di kiri atas,
-        // tidak memanjang ke samping dan tidak menutupi joystick/tombol.
-        // Panel ringkas kiri atas: sempit, font kecil terbaca, tidak mendominasi layar
+        // ---- Panel kiri atas ringkas (revisi 14.1.1): HANYA jam, uang,
+        // darah, makan, minum. Objective/status/level ada di panel
+        // QUEST (tombol QUEST kanan atas), tidak menumpuk di sini.
         clockLabel.style = compactYellowStyle
         moneyLabel.style = compactWhiteStyle
         levelLabel.style = compactWhiteStyle
         statusLabel.style = compactGreenStyle
         rebuildInfoPanel()
 
-        val topRight = Table().apply {
-            add(phoneButton).size(74f, 46f).padRight(7f)
-            add(tasButton).size(74f, 46f).padRight(7f)
-            add(manageButton).size(124f, 46f).row()
-            add(openCloseButton).colspan(3).fillX().height(48f).padTop(7f).row()
-            add(pauseButton).colspan(3).fillX().height(42f).padTop(7f).row()
+        // Hotbar kecil: 5 slot pertama tas.
+        hotbarTableHud.apply {
+            background = roundedDrawable(Color(0.04f, 0.06f, 0.09f, 0.45f), 12)
+            pad(HudLayout.HOTBAR_PAD)
+            for (i in 0 until HudLayout.HOTBAR_SLOTS) {
+                val slotBtn = TextButton("—", styleHotbar).wrapLabel().apply {
+                    addListener(object : ChangeListener() {
+                        override fun changed(event: ChangeEvent?, actor: Actor?) {
+                            if (!anyOverlayOpen) {
+                                selectedSlot = i
+                                toggleInventory(true)
+                            }
+                        }
+                    })
+                }
+                hotbarButtons.add(slotBtn)
+                add(slotBtn).size(HudLayout.HOTBAR_SLOT_SIZE, HudLayout.HOTBAR_SLOT_SIZE).padRight(if (i < HudLayout.HOTBAR_SLOTS - 1) HudLayout.HOTBAR_GAP else 0f)
+            }
         }
+        lockableButtons.addAll(hotbarButtons)
 
-        val rootTable = Table().apply {
-            setFillParent(true)
-            pad(16f)
-        }
-        rootTable.add(infoPanel).left().top().expandX()
-        rootTable.add(topRight).right().top().row()
+        // Atur HUD: tiap elemen aktor bebas di stage, posisinya dari
+        // layout tersimpan (bawaan = margin nyaman pojok). Pemain bisa
+        // menggesernya di Pause > Pengaturan > Atur HUD.
+        hudElementActors[HudElementId.INFO_PANEL] = infoPanel
+        hudElementActors[HudElementId.QUEST] = questButton
+        hudElementActors[HudElementId.PHONE] = phoneButton
+        hudElementActors[HudElementId.TAS] = tasButton
+        hudElementActors[HudElementId.KELOLA] = manageButton
+        hudElementActors[HudElementId.PAUSE] = pauseButton
+        hudElementActors[HudElementId.OPEN_CLOSE] = openCloseButton
+        hudElementActors[HudElementId.SPRINT] = sprintButton
+        hudElementActors[HudElementId.ACTION] = interactButton
+        hudElementActors[HudElementId.JOYSTICK] = touchpad
+        hudElementActors[HudElementId.HOTBAR] = hotbarTableHud
+        for (actor in hudElementActors.values) hudStage.addActor(actor)
+        applyHudLayout(hudSavedLayout)
+
         targetPromptLabel.setWrap(true)
-        rootTable.add(targetPromptLabel).width(560f).center().colspan(2).expand().row()
-
-        // Analog dinaikkan & digeser dari sudut kiri bawah (margin total
-        // 72px kiri/bawah) agar tidak mepet tepi; tombol kanan seimbang.
-        val rightControls = Table().apply {
-            add(sprintButton).size(80f, 80f).right().padBottom(12f).padRight(34f).row()
-            add(interactButton).size(98f, 98f).right()
+        val promptTable = Table().apply {
+            setFillParent(true); align(Align.center); padBottom(120f)
+            touchable = Touchable.disabled
+            add(targetPromptLabel).width(560f).center()
         }
-        val bottomBar = Table()
-        bottomBar.add(touchpad).size(HudLayout.JOYSTICK_SIZE, HudLayout.JOYSTICK_SIZE).left().bottom()
-            .padLeft(HudLayout.JOYSTICK_PAD_LEFT).padBottom(HudLayout.JOYSTICK_PAD_BOTTOM).expandX()
-        bottomBar.add(rightControls).right().bottom()
-            .padRight(HudLayout.ACTION_PAD_RIGHT).padBottom(HudLayout.ACTION_PAD_BOTTOM)
-        rootTable.add(bottomBar).fillX().colspan(2).bottom()
-        hudStage.addActor(rootTable)
+        hudStage.addActor(promptTable)
 
-        // Chip FPS kecil di atas-tengah (di bawah overlay agar tertutup dim).
+        // Chip FPS kecil di tepi kanan bawah deretan tombol atas, agar
+        // tengah atas layar bersih (di bawah overlay agar tertutup dim).
         fpsPanel.apply {
             touchable = Touchable.disabled
             setFillParent(true)
-            align(Align.top)
-            padTop(10f)
+            align(Align.topRight)
+            padTop(HudLayout.EDGE_PAD + HudLayout.ICON_BUTTON_SIZE + 6f)
+            padRight(HudLayout.EDGE_PAD)
             val chip = Table().apply {
                 touchable = Touchable.disabled
                 background = chipDark
@@ -756,12 +946,26 @@ class GameScreen(
         hudStage.addActor(shopOverlay)
         wartegOverlay = buildWartegOverlay().apply { isVisible = false }
         hudStage.addActor(wartegOverlay)
+        questOverlay = buildQuestOverlay().apply { isVisible = false }
+        hudStage.addActor(questOverlay)
         pauseOverlay = buildPauseOverlay().apply { isVisible = false }
         hudStage.addActor(pauseOverlay)
         dialogueOverlay = buildDialogueOverlay().apply { isVisible = false }
         hudStage.addActor(dialogueOverlay)
         nameOverlay = buildNameOverlay().apply { isVisible = false }
         hudStage.addActor(nameOverlay)
+        // Atur HUD: backdrop redup (sentuh tembus), handle geser tiap
+        // elemen, lalu panel kontrol editor di atasnya.
+        hudEditBackdrop.apply {
+            setFillParent(true)
+            touchable = Touchable.disabled
+            background = dimSoftDrawable
+            isVisible = false
+        }
+        hudStage.addActor(hudEditBackdrop)
+        buildHudEditHandles()
+        hudEditOverlay = buildHudEditOverlay().apply { isVisible = false }
+        hudStage.addActor(hudEditOverlay)
         // Toast di lapisan paling atas: feedback Simpan terlihat juga dari
         // Pause, lalu hilang sendiri (3 detik untuk simpan manual).
         toastPanel.apply {
@@ -845,15 +1049,18 @@ class GameScreen(
                     keycode == Input.Keys.ESCAPE || keycode == Input.Keys.BACK -> {
                         when {
                             isNameOpen -> { /* nama wajib diisi dulu */ }
+                            isHudEditOpen -> cancelHudEditor()
                             isDialogueOpen -> advanceDialogue()
                             isPhoneOpen -> togglePhone(false)
                             isInventoryOpen -> toggleInventory(false)
                             isShopOpen -> toggleShop(false)
+                            isQuestOpen -> toggleQuest(false)
                             isManagementOpen -> toggleManagementPanel(false)
                             else -> togglePause(!isPaused)
                         }
                         return true
                     }
+                    !anyOverlayOpen && keycode == Input.Keys.Q -> { toggleQuest(true); return true }
                     !anyOverlayOpen && keycode == Input.Keys.H -> { togglePhone(); return true }
                     !anyOverlayOpen && (keycode == Input.Keys.I || keycode == Input.Keys.B) -> { toggleInventory(); return true }
                     !anyOverlayOpen && (keycode == Input.Keys.TAB || keycode == Input.Keys.M) -> { toggleManagementPanel(); return true }
@@ -891,59 +1098,88 @@ class GameScreen(
     }
 
     /**
-     * Panel info/objective kiri atas. Tombol —/+ di kanan atas panel
-     * meminimize panel jadi bilah ringkas (jam + status bengkel) atau
-     * membuka penuh lagi; keadaan diingat antar sesi.
+     * Panel kiri atas ringkas (revisi 14.1.1, permintaan pengguna):
+     * HANYA jam, uang, darah, makan, minum. Objective, status bengkel,
+     * level, reputasi, dan antrean pindah ke panel QUEST (tombol QUEST
+     * di kanan atas) agar tidak menumpuk di kiri atas.
      */
     private fun rebuildInfoPanel() {
         infoPanel.clearChildren()
         infoPanel.background = infoCardDrawable
-        infoPanel.pad(8f, 10f, 8f, 10f)
-        val toggle = TextButton(if (objectiveMinimized) "+" else "—", styleDark).apply {
-            label.setAlignment(Align.center)
-            addListener(object : ChangeListener() {
-                override fun changed(event: ChangeEvent?, actor: Actor?) {
-                    objectiveMinimized = !objectiveMinimized
-                    GameSettings.objectiveMinimized = objectiveMinimized
-                    rebuildInfoPanel()
-                    refreshHudText()
-                }
-            })
-        }
-        // Band header mini: jam di kiri, tombol minimize pill di kanan.
+        infoPanel.pad(7f, 9f, 8f, 9f)
+        val inner = HudLayout.INFO_PANEL_WIDTH - 18f
+        // Band header mini: jam saja.
         val header = Table().apply {
             background = themeHeader
-            pad(3f, 8f, 3f, 4f)
+            pad(3f, 8f, 3f, 8f)
         }
-        header.add(clockLabel).width(if (objectiveMinimized) 188f else 194f).left().expandX()
-        header.add(toggle).size(38f, 30f).right()
-        infoPanel.add(header).width(242f).left().row()
-        infoPanel.add(statusLabel).width(242f).left().padTop(4f).row()
-        if (!objectiveMinimized) {
-            infoPanel.add(moneyLabel).width(242f).left().padTop(1f).row()
-            infoPanel.add(levelLabel).width(242f).left().padTop(1f).row()
-            val expBarBg = Table().apply {
+        header.add(clockLabel).width(inner - 16f).left()
+        infoPanel.add(header).width(inner).left().row()
+        infoPanel.add(moneyLabel).width(inner).left().padTop(5f).row()
+        // Bar berlabel: Darah / Makan / Minum + angka di kanan bar.
+        fun barRow(name: String, fill: Image, value: Label): Table {
+            val row = Table()
+            row.add(Label(name, compactWhiteStyle)).width(56f).left()
+            val bg = Table().apply {
                 background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.95f), 6)
                 pad(2f)
-                add(workshopExpFill).width(234f).height(7f).left()
+                add(fill).width(96f).height(8f).left()
             }
-            infoPanel.add(expBarBg).width(242f).left().padTop(3f).row()
-            infoPanel.add(survivalLabel).width(242f).left().padTop(5f).row()
-            for (fill in listOf(makanFill, minumFill, darahFill)) {
-                val bg = Table().apply {
-                    background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.95f), 6)
-                    pad(2f)
-                    add(fill).width(234f).height(7f).left()
-                }
-                infoPanel.add(bg).width(242f).left().padTop(2f).row()
-            }
-            infoPanel.add(divider()).width(242f).height(2f).padTop(5f).padBottom(3f).row()
-            infoPanel.add(objectiveTitleLabel).width(242f).left().row()
-            for (label in objectiveLabels) {
-                infoPanel.add(label).width(242f).left().padTop(1f).row()
-            }
+            row.add(bg).width(104f).padLeft(2f)
+            row.add(value).width(28f).right().padLeft(2f)
+            return row
         }
+        infoPanel.add(barRow("Darah", darahFill, darahValueLabel)).width(inner).left().padTop(5f).row()
+        infoPanel.add(barRow("Makan", makanFill, makanValueLabel)).width(inner).left().padTop(3f).row()
+        infoPanel.add(barRow("Minum", minumFill, minumValueLabel)).width(inner).left().padTop(3f).row()
+        // Peringatan lapar/haus saja (kosong bila aman).
+        survivalLabel.style = compactRedStyle
+        infoPanel.add(survivalLabel).width(inner).left().padTop(3f).row()
         infoPanel.invalidateHierarchy()
+    }
+
+    /**
+     * Panel QUEST (14.1.1): tujuan hari ini + status bengkel/antrean +
+     * level/EXP/reputasi. Dibuka tombol QUEST kanan atas, ditutup
+     * tombol TUTUP atau ESC/BACK. Label-labelnya sama dengan yang dulu
+     * menumpuk di panel kiri atas, jadi refreshHudText tidak berubah
+     * selain tujuan tampilnya.
+     */
+    private fun buildQuestOverlay(): Table {
+        val card = overlayCard(600f)
+        val closeBtn = actionButton("X", styleRed) { toggleQuest(false) }
+        card.add(modernHeader("QS", Label("QUEST & TUJUAN", titleStyle), chipOrange, closeBtn, 50f))
+            .fillX().padBottom(10f).row()
+        card.add(objectiveTitleLabel).width(560f).left().row()
+        for (label in objectiveLabels) {
+            card.add(label).width(560f).left().padTop(2f).row()
+        }
+        card.add(divider()).width(560f).height(2f).padTop(10f).padBottom(8f).row()
+        card.add(statusLabel).width(560f).left().row()
+        card.add(jobLabel).width(560f).left().padTop(4f).row()
+        card.add(divider()).width(560f).height(2f).padTop(10f).padBottom(8f).row()
+        card.add(levelLabel).width(560f).left().row()
+        val expBarBg = Table().apply {
+            background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.95f), 6)
+            pad(2f)
+            add(workshopExpFill).width(532f).height(8f).left()
+        }
+        card.add(expBarBg).width(560f).left().padTop(4f).row()
+        card.add(questInfoLabel).width(560f).left().padTop(5f).row()
+        val bottom = Table()
+        bottom.add(Label("Ketuk TUTUP atau tekan ESC untuk kembali main", smallStyle).apply { setWrap(true) })
+            .width(380f).left().expandX()
+        bottom.add(actionButton("TUTUP", styleTeal) { toggleQuest(false) }).size(160f, 48f).right()
+        card.add(bottom).fillX().padTop(12f).row()
+        return dimContainer(card)
+    }
+
+    private fun toggleQuest(forceOpen: Boolean? = null) {
+        val open = forceOpen ?: !isQuestOpen
+        closeAllOverlays()
+        isQuestOpen = open
+        questOverlay.isVisible = open
+        if (open) refreshHudText()
     }
 
     /**
@@ -1182,6 +1418,12 @@ class GameScreen(
     private fun triggerInteraction() {
         if (serviceSystem.isPlayerLockedByService) return
         if (nearWarteg()) { toggleWarteg(true); return }
+        // Hotbar mengikuti isi 5 slot pertama tas.
+        hotbarButtons.forEachIndexed { i, btn ->
+            val item = serviceSystem.inventory.itemAt(i)
+            btn.setText(item?.shortName ?: "—")
+            btn.style = if (item != null) styleHotbarFilled else styleHotbar
+        }
         val focused = interactionSystem.focusedTarget
         if (focused?.kind == InteractableKind.PAMAN && !serviceSystem.introDone) {
             showDialogue()
@@ -1288,7 +1530,12 @@ class GameScreen(
         isInventoryOpen = false; inventoryOverlay.isVisible = false
         isShopOpen = false; shopOverlay.isVisible = false
         isWartegOpen = false; wartegOverlay.isVisible = false
+        isQuestOpen = false; questOverlay.isVisible = false
         isDialogueOpen = false; dialogueOverlay.isVisible = false
+        if (isHudEditOpen && ::hudEditOverlay.isInitialized) {
+            closeHudEditor()
+            applyHudLayout(hudSavedLayout)
+        }
         if (isPaused) {
             isPaused = false; pauseOverlay.isVisible = false
             MusicManager.setDucked(false)
@@ -1343,6 +1590,295 @@ class GameScreen(
         isShopOpen = open
         shopOverlay.isVisible = open
         if (open) { panelStatusMessage = ""; rebuildShopContent() }
+    }
+
+    // ------------------------------------------------------------------
+    // Atur HUD (14.1.1): geser tombol, atur ukuran/transparansi, simpan
+    // ------------------------------------------------------------------
+
+    /**
+     * Terapkan layout HUD ke aktor-aktornya: posisi tengah fraksi
+     * layar (di-clamp agar tidak keluar layar), skala, transparansi.
+     * Handle editor mengikuti posisi elemen yang sama.
+     */
+    private fun applyHudLayout(layout: Map<HudElementId, HudPlacement>) {
+        hudActiveLayout = layout
+        val viewW = hudStage.viewport.worldWidth.takeIf { it > 0f } ?: 1280f
+        val viewH = hudStage.viewport.worldHeight.takeIf { it > 0f } ?: 720f
+        val clamped = HudCustomization.clampAll(layout, viewW, viewH)
+        for ((element, actor) in hudElementActors) {
+            val placement = clamped.getValue(element)
+            // Panel info memanjang hanya saat peringatan lapar tampil.
+            val actorHeight = if (element == HudElementId.INFO_PANEL &&
+                survivalLabel.text.isNotEmpty()
+            ) 176f else element.baseHeight
+            actor.setSize(element.baseWidth, actorHeight)
+            actor.setOrigin(actor.width / 2f, actor.height / 2f)
+            actor.setScale(placement.scale)
+            actor.setPosition(
+                placement.centerX * viewW - actor.width / 2f,
+                placement.centerY * viewH - actor.height / 2f
+            )
+            actor.color.a = placement.alpha
+            hudEditHandles[element]?.let { handle ->
+                handle.setSize(actor.width, actor.height)
+                handle.setOrigin(actor.width / 2f, actor.height / 2f)
+                handle.setScale(placement.scale)
+                handle.setPosition(actor.x, actor.y)
+            }
+        }
+    }
+
+    /** Handle transparan di atas tiap elemen: yang digeser pemain. */
+    private fun buildHudEditHandles() {
+        for (element in HudElementId.values()) {
+            val handle = Table().apply {
+                isVisible = false
+                addListener(object : InputListener() {
+                    private var grabOffsetX = 0f
+                    private var grabOffsetY = 0f
+                    override fun touchDown(
+                        event: InputEvent?, x: Float, y: Float, pointer: Int, button: Int
+                    ): Boolean {
+                        if (!isHudEditOpen) return false
+                        selectHudEditElement(element)
+                        val placement = hudEditLayout.getValue(element)
+                        val viewW = hudStage.viewport.worldWidth
+                        val viewH = hudStage.viewport.worldHeight
+                        grabOffsetX = (event?.stageX ?: 0f) - placement.centerX * viewW
+                        grabOffsetY = (event?.stageY ?: 0f) - placement.centerY * viewH
+                        return true
+                    }
+
+                    override fun touchDragged(
+                        event: InputEvent?, x: Float, y: Float, pointer: Int
+                    ) {
+                        if (!isHudEditOpen) return
+                        val viewW = hudStage.viewport.worldWidth
+                        val viewH = hudStage.viewport.worldHeight
+                        if (viewW <= 0f || viewH <= 0f) return
+                        val current = hudEditLayout.getValue(element)
+                        val moved = current.copy(
+                            centerX = ((event?.stageX ?: 0f) - grabOffsetX) / viewW,
+                            centerY = ((event?.stageY ?: 0f) - grabOffsetY) / viewH
+                        )
+                        hudEditLayout[element] =
+                            HudCustomization.clamp(element, moved, viewW, viewH)
+                        applyHudLayout(hudEditLayout)
+                    }
+                })
+            }
+            hudEditHandles[element] = handle
+            hudStage.addActor(handle)
+        }
+    }
+
+    private fun hudEditHandleBackground(selected: Boolean) =
+        if (selected) outlineDrawable(Color(1f, 0.62f, 0.15f, 1f), 14, 4f)
+        else outlineDrawable(Color(1f, 1f, 1f, 0.55f), 14, 2.5f)
+
+    private fun refreshHudEditChrome() {
+        val placement = hudEditLayout.getValue(hudEditSelected)
+        hudEditSelectedLabel.setText("Terpilih: ${hudEditSelected.label}")
+        hudEditScaleValue.setText("${(placement.scale * 100f).roundToInt()}%")
+        hudEditAlphaValue.setText("${(placement.alpha * 100f).roundToInt()}%")
+        hudEditUpdatingSliders = true
+        if (::hudEditScaleSlider.isInitialized) hudEditScaleSlider.value = placement.scale
+        if (::hudEditAlphaSlider.isInitialized) hudEditAlphaSlider.value = placement.alpha
+        hudEditUpdatingSliders = false
+        for ((element, handle) in hudEditHandles) {
+            handle.background = hudEditHandleBackground(element == hudEditSelected)
+        }
+    }
+
+    private fun selectHudEditElement(element: HudElementId) {
+        hudEditSelected = element
+        refreshHudEditChrome()
+    }
+
+    private fun stepHudEditSelection(step: Int) {
+        val values = HudElementId.values()
+        val next = (hudEditSelected.ordinal + step).mod(values.size)
+        selectHudEditElement(values[next])
+    }
+
+    /** Geser elemen terpilih sedikit demi sedikit (presisi / tertutup panel). */
+    private fun nudgeHudEditElement(dxPx: Float, dyPx: Float) {
+        val viewW = hudStage.viewport.worldWidth.takeIf { it > 0f } ?: 1280f
+        val viewH = hudStage.viewport.worldHeight.takeIf { it > 0f } ?: 720f
+        val current = hudEditLayout.getValue(hudEditSelected)
+        val moved = current.copy(
+            centerX = current.centerX + dxPx / viewW,
+            centerY = current.centerY + dyPx / viewH
+        )
+        hudEditLayout[hudEditSelected] =
+            HudCustomization.clamp(hudEditSelected, moved, viewW, viewH)
+        applyHudLayout(hudEditLayout)
+    }
+
+    /** Panel kontrol editor: judul atas, slider + tombol di bawah. */
+    private fun buildHudEditOverlay(): Table {
+        fun slider(min: Float, max: Float, onChange: (Float) -> Unit): Slider {
+            val style = Slider.SliderStyle().apply {
+                background = roundedDrawable(Color(0.10f, 0.14f, 0.20f, 0.95f), 8)
+                knob = TextureRegionDrawable(
+                    TextureRegion(circle(44, Color(0.95f, 0.55f, 0.15f, 1f)))
+                )
+                knobBefore = roundedDrawable(Color(0.10f, 0.62f, 0.66f, 0.95f), 8)
+            }
+            return Slider(min, max, 0.05f, false, style).apply {
+                addListener(object : ChangeListener() {
+                    override fun changed(event: ChangeEvent?, actor: Actor?) {
+                        if (!hudEditUpdatingSliders) onChange(value)
+                    }
+                })
+            }
+        }
+        hudEditScaleSlider = slider(HudCustomization.MIN_SCALE, HudCustomization.MAX_SCALE) { v ->
+            val current = hudEditLayout.getValue(hudEditSelected)
+            hudEditLayout[hudEditSelected] = current.copy(scale = v).sanitized()
+            applyHudLayout(hudEditLayout)
+            refreshHudEditChrome()
+        }
+        hudEditAlphaSlider = slider(HudCustomization.MIN_ALPHA, 1f) { v ->
+            val current = hudEditLayout.getValue(hudEditSelected)
+            hudEditLayout[hudEditSelected] = current.copy(alpha = v).sanitized()
+            applyHudLayout(hudEditLayout)
+            refreshHudEditChrome()
+        }
+
+        val titleCard = Table().apply {
+            background = themeCard
+            pad(8f, 16f, 9f, 16f)
+            add(Label("ATUR HUD — geser tombolnya", labelStyle))
+                .center().row()
+            val pickRow = Table()
+            pickRow.add(actionButton("<", styleDark) { stepHudEditSelection(-1) })
+                .size(52f, 42f).padRight(8f)
+            pickRow.add(hudEditSelectedLabel).width(300f).center()
+            pickRow.add(actionButton(">", styleDark) { stepHudEditSelection(1) })
+                .size(52f, 42f).padLeft(8f)
+            add(pickRow).center().padTop(6f).row()
+        }
+        val controlCard = Table().apply {
+            background = themeCard
+            pad(10f, 16f, 11f, 16f)
+            val sizeRow = Table()
+            sizeRow.add(Label("Ukuran", smallStyle)).width(118f).left()
+            sizeRow.add(hudEditScaleSlider).width(338f).height(36f)
+            sizeRow.add(hudEditScaleValue).width(64f).right().padLeft(8f)
+            add(sizeRow).left().row()
+            val alphaRow = Table()
+            alphaRow.add(Label("Transparan", smallStyle)).width(118f).left()
+            alphaRow.add(hudEditAlphaSlider).width(338f).height(36f)
+            alphaRow.add(hudEditAlphaValue).width(64f).right().padLeft(8f)
+            add(alphaRow).left().padTop(4f).row()
+            val nudgeRow = Table()
+            nudgeRow.add(Label("Geser", smallStyle)).width(118f).left()
+            nudgeRow.add(actionButton("<", styleDark) { nudgeHudEditElement(-16f, 0f) })
+                .size(64f, 40f).padRight(8f)
+            nudgeRow.add(actionButton("^", styleDark) { nudgeHudEditElement(0f, 16f) })
+                .size(64f, 40f).padRight(8f)
+            nudgeRow.add(actionButton("v", styleDark) { nudgeHudEditElement(0f, -16f) })
+                .size(64f, 40f).padRight(8f)
+            nudgeRow.add(actionButton(">", styleDark) { nudgeHudEditElement(16f, 0f) })
+                .size(64f, 40f)
+            add(nudgeRow).left().padTop(6f).row()
+            val buttonRow = Table()
+            buttonRow.add(actionButton("SIMPAN", styleGreen) { saveHudEditor() })
+                .size(168f, 48f).padRight(10f)
+            buttonRow.add(actionButton("RESET", styleOrange) { resetHudEditor() })
+                .size(168f, 48f).padRight(10f)
+            buttonRow.add(actionButton("BATAL", styleDark) { cancelHudEditor() })
+                .size(168f, 48f)
+            add(buttonRow).center().padTop(9f).row()
+        }
+        return Table().apply {
+            setFillParent(true)
+            touchable = Touchable.childrenOnly
+            add(titleCard).top().padTop(10f).padRight(190f).row()
+            add().expandY().row()
+            add(controlCard).bottom().padBottom(10f).row()
+        }
+    }
+
+    /** Masuk mode Atur HUD dari Pause > Pengaturan atau HP > Atur. */
+    private fun openHudEditor() {
+        closeAllOverlays()
+        hudEditLayout = hudSavedLayout.toMutableMap()
+        isHudEditOpen = true
+        playerController.sprintHeld = false
+        hudEditBackdrop.isVisible = true
+        hudEditHandles.values.forEach { it.isVisible = true }
+        hudEditOverlay.isVisible = true
+        MusicManager.setDucked(true)
+        applyHudLayout(hudEditLayout)
+        selectHudEditElement(HudElementId.ACTION)
+    }
+
+    private fun closeHudEditor() {
+        isHudEditOpen = false
+        hudEditBackdrop.isVisible = false
+        hudEditHandles.values.forEach { it.isVisible = false }
+        hudEditOverlay.isVisible = false
+        MusicManager.setDucked(false)
+    }
+
+    private fun saveHudEditor() {
+        val viewW = hudStage.viewport.worldWidth.takeIf { it > 0f } ?: 1280f
+        val viewH = hudStage.viewport.worldHeight.takeIf { it > 0f } ?: 720f
+        hudSavedLayout = HudCustomization.clampAll(hudEditLayout, viewW, viewH)
+        HudSettingsStore.save(hudSavedLayout)
+        closeHudEditor()
+        applyHudLayout(hudSavedLayout)
+        showToast("Layout HUD tersimpan. Tombolmu sekarang di posisi pilihanmu sendiri!")
+    }
+
+    private fun resetHudEditor() {
+        hudEditLayout = HudCustomization.defaults().toMutableMap()
+        applyHudLayout(hudEditLayout)
+        refreshHudEditChrome()
+        showToast("HUD kembali ke posisi bawaan. Tekan SIMPAN untuk menerapkannya.")
+    }
+
+    private fun cancelHudEditor() {
+        closeHudEditor()
+        applyHudLayout(hudSavedLayout)
+        showToast("Atur HUD dibatalkan, posisi tombol tidak berubah.")
+    }
+
+    /** Preview: mode Atur HUD terbuka, tombol AKSI terpilih. */
+    fun openHudEditorPreview() = openHudEditor()
+
+    /**
+     * Preview: contoh hasil geseran pemain (tidak disimpan): analog
+     * naik, AKSI/LARI lebih ke atas dan lebih besar, hotbar terangkat,
+     * deretan atas turun sedikit.
+     */
+    fun hudCustomLayoutPreview() {
+        closeAllOverlays()
+        val example = HudCustomization.defaults().toMutableMap()
+        example[HudElementId.JOYSTICK] = HudPlacement(0.125f, 0.235f, 1.1f, 0.95f)
+        example[HudElementId.ACTION] = HudPlacement(0.875f, 0.255f, 1.15f, 0.95f)
+        example[HudElementId.SPRINT] = HudPlacement(0.755f, 0.195f, 1.1f, 0.9f)
+        example[HudElementId.OPEN_CLOSE] = HudPlacement(0.895f, 0.435f, 1f, 0.95f)
+        example[HudElementId.HOTBAR] = HudPlacement(0.5f, 0.165f, 1.05f, 0.95f)
+        for (id in listOf(
+            HudElementId.QUEST, HudElementId.PHONE, HudElementId.TAS,
+            HudElementId.KELOLA, HudElementId.PAUSE
+        )) {
+            val p = example.getValue(id)
+            example[id] = p.copy(centerX = p.centerX - 0.06f)
+        }
+        applyHudLayout(example)
+        refreshHudText()
+    }
+
+    /** Preview: kembalikan HUD ke layout tersimpan setelah contoh geseran. */
+    fun restoreHudLayoutPreview() {
+        closeAllOverlays()
+        applyHudLayout(hudSavedLayout)
+        refreshHudText()
     }
 
     // ------------------------------------------------------------------
@@ -1487,15 +2023,20 @@ class GameScreen(
     fun openShopPreview() = toggleShop(true)
     /** Preview v7: objective diminimize / dibuka + toast simpan manual. */
     fun hudPreview(minimized: Boolean, saveToast: Boolean) {
+        // 14.1.1: panel kiri selalu ringkas; parameter minimized lama
+        // kini berarti panel QUEST tertutup (true) / terbuka (false).
         closeAllOverlays()
         objectiveMinimized = minimized
         rebuildInfoPanel()
+        if (!minimized) toggleQuest(true)
         if (saveToast) {
             serviceSystem.saveCurrentProgress(notify = true)
             showToast(serviceSystem.lastStatusMessage, ToastState.SAVE_TOAST_SECONDS)
         }
         refreshHudText()
     }
+    /** Preview 14.1.1: panel QUEST terbuka. */
+    fun openQuestPreview() = toggleQuest(true)
     fun openInventoryPreview() = toggleInventory(true)
     fun openManagementPreview(tabName: String) {
         currentTab = ManagementTab.valueOf(tabName)
@@ -1765,6 +2306,12 @@ class GameScreen(
                 rebuildPauseContent()
             }
 
+            // --- Atur HUD: geser tombol, ukuran, transparansi, simpan ---
+            val hudRow = Table()
+            hudRow.add(actionButton("ATUR HUD TOMBOL", styleOrange) { openHudEditor() })
+                .size(388f, 48f).padRight(8f)
+            hudRow.add(infoChip("Geser + simpan", chipTeal)).width(200f).height(48f)
+            settingBlock("Posisi tombol HUD", "Bisa digeser", hudRow)
             // --- Preset kualitas ---
             settingBlock(
                 "Preset kualitas grafis", GameSettings.qualityName,
@@ -2102,7 +2649,7 @@ class GameScreen(
             serviceSystem.isPromoActive ->
                 "Promosi ${serviceSystem.workshopName} lagi tayang nih, pelanggan bakal datang lebih cepat. Siap-siap ya!"
             !serviceSystem.isWorkshopOpen ->
-                "${serviceSystem.workshopName} masih tutup. Tekan BUKA BENGKEL kalau sudah siap terima pelanggan."
+                "${serviceSystem.workshopName} masih tutup. Tekan tombol BUKA hijau di kanan kalau sudah siap terima pelanggan."
             else ->
                 "Pengingat santai: sewa mingguan ${fmtRp(eco.weeklyRentCost)} jatuh tempo akhir Hari ${eco.nextWeeklyRentDay(serviceSystem.dayCycle.currentDay)}. Sisihkan dari sekarang ya."
         }
@@ -2112,9 +2659,9 @@ class GameScreen(
                 Color(0.95f, 0.55f, 0.15f, 1f), 16
             )
             pad(10f, 14f, 10f, 14f)
-            add(Label(notif, notifTextStyle).apply { setWrap(true) }).width(304f).left()
+            add(Label(notif, notifTextStyle).apply { setWrap(true) }).width(296f).left()
         }
-        phoneContentTable.add(notifCard).width(332f).left().padBottom(12f).row()
+        phoneContentTable.add(notifCard).width(324f).left().padBottom(12f).row()
         val grid = Table()
         val icons = listOf(
             phoneIcon("BR", "Berita", Color(0.16f, 0.55f, 0.85f, 1f), false, PhoneApp.BERITA),
@@ -2132,9 +2679,9 @@ class GameScreen(
         }
         phoneContentTable.add(grid).left().row()
         phoneContentTable.add(
-            Label("Ketuk ikonnya buat buka aplikasi. Kalau ada tanda !, berarti ada yang lagi nunggu perhatianmu.", smallStyle)
+            Label("Ketuk ikon untuk membuka aplikasi. Tanda ! = ada yang menunggu.", compactWhiteStyle)
                 .apply { setWrap(true) }
-        ).width(332f).left().padTop(8f).row()
+        ).width(324f).left().padTop(8f).row()
     }
 
     private fun phoneAction(result: () -> Unit) {
@@ -2143,6 +2690,17 @@ class GameScreen(
         showToast(serviceSystem.lastStatusMessage)
         rebuildPhoneContent()
         refreshHudText()
+    }
+
+    /** Kartu isi aplikasi HP: judul aksen + isi, lebar konsisten 324. */
+    private fun phoneCard(title: String, body: String, titleStyle: Label.LabelStyle = promptStyle) {
+        val card = Table().apply {
+            background = themeCardAlt
+            pad(9f, 12f, 10f, 12f)
+        }
+        card.add(Label(title, titleStyle).apply { setWrap(true) }).width(300f).left().row()
+        card.add(Label(body, smallStyle).apply { setWrap(true) }).width(300f).left().padTop(3f).row()
+        phoneContentTable.add(card).width(324f).left().padBottom(9f).row()
     }
 
     private fun rebuildPhoneContent() {
@@ -2180,21 +2738,13 @@ class GameScreen(
         }).size(46f, 44f).padRight(8f)
         phoneTitleLabel.setEllipsis(true)
         appHeader.add(phoneTitleLabel).width(252f).left()
-        phoneContentTable.add(appHeader).width(332f).left().padBottom(8f).row()
+        phoneContentTable.add(appHeader).width(324f).left().padBottom(8f).row()
         when (currentPhoneApp) {
             PhoneApp.BERITA -> {
-                for ((title, body) in serviceSystem.newsItems()) {
-                    phoneContentTable.add(Label(title, promptStyle).apply { setWrap(true) }).width(324f).left().padTop(8f).row()
-                    val bodyLabel = Label(body, smallStyle).apply { setWrap(true) }
-                    phoneContentTable.add(bodyLabel).width(324f).left().row()
-                }
+                for ((title, body) in serviceSystem.newsItems()) phoneCard(title, body)
             }
             PhoneApp.MEDSOS -> {
-                for ((user, post) in serviceSystem.socialFeed()) {
-                    phoneContentTable.add(Label(user, promptStyle).apply { setWrap(true) }).width(324f).left().padTop(8f).row()
-                    val postLabel = Label(post, smallStyle).apply { setWrap(true) }
-                    phoneContentTable.add(postLabel).width(324f).left().row()
-                }
+                for ((user, post) in serviceSystem.socialFeed()) phoneCard(user, post)
                 val promoText = when {
                     serviceSystem.isPromoActive -> "PERPANJANG PROMO (${fmtRp(PROMO_COST)})"
                     else -> "PROMOSI BENGKEL (${fmtRp(PROMO_COST)})"
@@ -2213,8 +2763,11 @@ class GameScreen(
                     val info = "${emp.name} — ${emp.specialty.displayName}\n" +
                         "Lv.${emp.skillLevel} • ${fmtRp(emp.dailySalary)}/hari" +
                         if (emp.hired) " (bekerja)" else ""
-                    val row = Table()
-                    row.add(Label(info, smallStyle).apply { setWrap(true) }).width(202f).left()
+                    val row = Table().apply {
+                        background = themeCardAlt
+                        pad(8f, 10f, 8f, 10f)
+                    }
+                    row.add(Label(info, smallStyle).apply { setWrap(true) }).width(186f).left().padRight(8f)
                     if (!emp.hired) {
                         row.add(actionButton("REKRUT", styleGreen) {
                             phoneAction { serviceSystem.hireMechanic(emp.id) }
@@ -2224,7 +2777,7 @@ class GameScreen(
                             phoneAction { serviceSystem.trainMechanic(emp.id) }
                         }).size(116f, 48f)
                     }
-                    phoneContentTable.add(row).left().padTop(8f).row()
+                    phoneContentTable.add(row).width(324f).left().padBottom(8f).row()
                 }
             }
             PhoneApp.TELEPON -> {
@@ -2258,17 +2811,14 @@ class GameScreen(
             }
             PhoneApp.BANK -> {
                 val eco = serviceSystem.economy
-                phoneContentTable.add(Label("Uang: ${fmtRp(eco.money)}", labelStyle)).left().padTop(6f).row()
-                phoneContentTable.add(Label("Semua hasil servis masuk ke saldo Uang ini.", compactWhiteStyle).apply { setWrap(true) }).width(324f).left().padBottom(4f).row()
-                phoneContentTable.add(Label("Sisa Utang: ${fmtRp(eco.debt)}", labelStyle)).left().row()
-                phoneContentTable.add(Label("Tunggakan: ${fmtRp(eco.unpaidBills)}", labelStyle)).left().row()
-                phoneContentTable.add(
-                    Label(
+                phoneCard(
+                    "Uang: ${fmtRp(eco.money)}",
+                    "Semua hasil servis masuk ke saldo Uang ini.\n" +
+                        "Sisa Utang: ${fmtRp(eco.debt)}\n" +
+                        "Tunggakan: ${fmtRp(eco.unpaidBills)}\n" +
                         "Sewa minggu ${fmtRp(eco.weeklyRentCost)} (akhir Hari ${eco.nextWeeklyRentDay(serviceSystem.dayCycle.currentDay)})\n" +
-                            "Sewa bulan ${fmtRp(eco.monthlyRentCost)} (akhir Hari ${eco.nextMonthlyRentDay(serviceSystem.dayCycle.currentDay)})",
-                        compactWhiteStyle
-                    ).apply { setWrap(true) }
-                ).width(324f).left().padTop(6f).padBottom(12f).row()
+                        "Sewa bulan ${fmtRp(eco.monthlyRentCost)} (akhir Hari ${eco.nextMonthlyRentDay(serviceSystem.dayCycle.currentDay)})"
+                )
                 phoneContentTable.add(actionButton("Cicil Utang ${fmtRp(DEBT_STEP)}", styleOrange) {
                     phoneAction { serviceSystem.payDebtInstallment(DEBT_STEP) }
                 }).width(324f).height(48f).padBottom(7f).row()
@@ -2311,7 +2861,7 @@ class GameScreen(
                 }
                 headerCard.add(
                     Label("${serviceSystem.workshopName} — Lv.${prog.workshopLevel}", promptStyle).apply { setWrap(true) }
-                ).width(308f).left().row()
+                ).width(300f).left().row()
                 headerCard.add(
                     Label(
                         if (servicesLeft > 0)
@@ -2320,7 +2870,7 @@ class GameScreen(
                             "EXP ${prog.workshopExp}/$expNeed — sebentar lagi naik ke Lv.${prog.workshopLevel + 1}",
                         smallStyle
                     ).apply { setWrap(true) }
-                ).width(308f).left().padTop(2f).row()
+                ).width(300f).left().padTop(2f).row()
                 val expFill = Image(roundedDrawable(Color(0.95f, 0.60f, 0.16f, 1f), 8)).apply {
                     setOrigin(0f, 0f)
                     scaleX = if (expNeed > 0)
@@ -2329,19 +2879,19 @@ class GameScreen(
                 val expBar = Table().apply {
                     background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.95f), 8)
                     pad(3f)
-                    add(expFill).width(296f).height(12f).left()
+                    add(expFill).width(288f).height(12f).left()
                 }
-                headerCard.add(expBar).width(308f).left().padTop(6f).row()
+                headerCard.add(expBar).width(300f).left().padTop(6f).row()
                 headerCard.add(
                     Label("Uang: ${fmtRp(money)}", smallStyle).apply { setWrap(true) }
-                ).width(308f).left().padTop(6f).row()
+                ).width(300f).left().padTop(6f).row()
                 headerCard.add(
                     Label(
                         "Tiap servis yang beres nambah 10 EXP. Level naik, fasilitas baru kebuka — tinggal bangun pakai uang di bawah ini.",
                         compactWhiteStyle
                     ).apply { setWrap(true) }
-                ).width(308f).left().padTop(4f).row()
-                phoneContentTable.add(headerCard).width(332f).left().padBottom(10f).row()
+                ).width(300f).left().padTop(4f).row()
+                phoneContentTable.add(headerCard).width(324f).left().padBottom(10f).row()
 
                 // Konfirmasi beli: muncul di atas daftar, tidak menutup HP.
                 pendingFacility?.let { f ->
@@ -2351,14 +2901,14 @@ class GameScreen(
                     }
                     confirmCard.add(
                         Label("Bangun ${f.displayName}?", promptStyle).apply { setWrap(true) }
-                    ).width(308f).left().row()
+                    ).width(300f).left().row()
                     confirmCard.add(
                         Label(
                             "Harganya ${fmtRp(f.cost)}. Uangmu sekarang ${fmtRp(money)}, " +
                                 "jadi sisa uang setelah bangun: ${fmtRp(money - f.cost)}.",
                             smallStyle
                         ).apply { setWrap(true) }
-                    ).width(308f).left().padTop(4f).row()
+                    ).width(300f).left().padTop(4f).row()
                     val confirmRow = Table()
                     confirmRow.add(actionButton("YA, BANGUN", styleGreen) {
                         pendingFacility = null
@@ -2370,7 +2920,7 @@ class GameScreen(
                         rebuildPhoneContent()
                     }).size(148f, 48f)
                     confirmCard.add(confirmRow).left().padTop(10f).row()
-                    phoneContentTable.add(confirmCard).width(332f).left().padBottom(10f).row()
+                    phoneContentTable.add(confirmCard).width(324f).left().padBottom(10f).row()
                 }
 
                 for (f in WorkshopFacilityUpgrade.entries) {
@@ -2383,27 +2933,27 @@ class GameScreen(
                     }
                     card.add(
                         Label(f.displayName, promptStyle).apply { setWrap(true) }
-                    ).width(308f).left().row()
+                    ).width(300f).left().row()
                     card.add(
                         Label("Syarat Bengkel Lv.${f.minWorkshopLevel}  •  ${fmtRp(f.cost)}", smallStyle)
                             .apply { setWrap(true) }
-                    ).width(308f).left().padTop(2f).row()
+                    ).width(300f).left().padTop(2f).row()
                     card.add(
                         Label("${f.description}\nManfaat: ${f.benefitLabel}", compactWhiteStyle)
                             .apply { setWrap(true) }
-                    ).width(308f).left().padTop(4f).row()
+                    ).width(300f).left().padTop(4f).row()
                     when {
                         owned -> card.add(
                             Label("Sudah Dibeli — sudah terpasang di bengkelmu.", compactGreenStyle)
                                 .apply { setWrap(true) }
-                        ).width(308f).left().padTop(8f).row()
+                        ).width(300f).left().padTop(8f).row()
                         !unlocked -> card.add(
                             Label(
                                 "Terkunci — butuh Bengkel Lv.${f.minWorkshopLevel} dulu. " +
                                     "Terus beresin servis ya, EXP-nya ngumpul sendiri.",
                                 compactRedStyle
                             ).apply { setWrap(true) }
-                        ).width(308f).left().padTop(8f).row()
+                        ).width(300f).left().padTop(8f).row()
                         else -> {
                             val actionRow = Table()
                             actionRow.add(
@@ -2436,7 +2986,7 @@ class GameScreen(
                             card.add(actionRow).left().padTop(8f).row()
                         }
                     }
-                    phoneContentTable.add(card).width(332f).left().padBottom(10f).row()
+                    phoneContentTable.add(card).width(324f).left().padBottom(10f).row()
                 }
             }
             PhoneApp.ATUR -> {
@@ -2489,6 +3039,23 @@ class GameScreen(
                     nameCard.add(nameBtnRow).left().padTop(10f).row()
                 }
                 phoneContentTable.add(nameCard).width(324f).left().padTop(6f).padBottom(14f).row()
+                // Atur HUD juga bisa dari HP: geser tombol lalu simpan.
+                val hudCard = Table().apply {
+                    background = themeCardAlt
+                    pad(10f, 12f, 10f, 12f)
+                }
+                hudCard.add(Label("Atur HUD Tombol", promptStyle).apply { setWrap(true) })
+                    .width(300f).left().row()
+                hudCard.add(
+                    Label(
+                        "Geser analog dan semua tombol HUD ke posisi paling " +
+                            "nyaman buat jempolmu, lalu simpan.",
+                        compactWhiteStyle
+                    ).apply { setWrap(true) }
+                ).width(300f).left().padTop(4f).row()
+                hudCard.add(actionButton("ATUR HUD", styleOrange) { openHudEditor() })
+                    .width(300f).height(48f).left().padTop(10f).row()
+                phoneContentTable.add(hudCard).width(324f).left().padBottom(14f).row()
                 phoneContentTable.add(
                     Label("Sensitivitas kamera: ${"%.2f".format(lookSensitivity)}", labelStyle)
                 ).left().padTop(6f).row()
@@ -2509,7 +3076,8 @@ class GameScreen(
                 phoneContentTable.add(
                     Label(
                         "Kontrol: analog kiri untuk jalan, geser layar untuk menoleh " +
-                            "(mengikuti arah jari), tahan LARI untuk berlari, AKSI untuk interaksi. " +
+                            "(mengikuti arah jari), tahan tombol ikon orang berlari untuk lari, " +
+                            "tombol ikon kunci inggris untuk interaksi. " +
                             "Keyboard: WASD + Shift lari, E aksi, F buka/tutup, H HP, I tas.",
                         smallStyle
                     ).apply { setWrap(true) }
@@ -2548,10 +3116,11 @@ class GameScreen(
         slotRow.add(infoChip("Slot ${inv.usedSlots}/${inv.capacity}", chipOrange)).padRight(8f)
         slotRow.add(
             infoChip(
-                inv.nextCapacity?.let { "Upgrade ke $it slot: ${fmtRp(inv.nextUpgradeCost ?: 0)}" }
-                    ?: "Kapasitas maksimum"
+                inv.nextCapacity?.let { "Upgrade $it slot • ${fmtRp(inv.nextUpgradeCost ?: 0)}" }
+                    ?: "Kapasitas maksimum", chipDark
             )
         )
+        slotRow.add(infoChip("Uang ${fmtRp(serviceSystem.economy.money)}")).padLeft(8f)
         inventoryContentTable.add(slotRow).left().padBottom(10f).row()
         panelStatusRow(556f)?.let {
             inventoryContentTable.add(it).width(556f).left().padBottom(10f).row()
@@ -2560,11 +3129,11 @@ class GameScreen(
         val grid = Table()
         for (i in 0 until inv.capacity) {
             val item = inv.itemAt(i)
-            val label = item?.shortName ?: "—"
+            val label = if (item != null) "${i + 1}. ${item.shortName}" else "${i + 1}. —"
             grid.add(actionButton(label, if (i == selectedSlot) styleSlotSel else styleSlot) {
                 selectedSlot = i
                 rebuildInventoryContent()
-            }).size(102f, 64f).pad(3f)
+            }).size(102f, 56f).pad(3f)
             if (i % 5 == 4) grid.row()
         }
         inventoryContentTable.add(grid).left().padBottom(12f).row()
@@ -2584,18 +3153,24 @@ class GameScreen(
         inventoryContentTable.add(detailCard).width(540f).left().padBottom(12f).row()
 
         val actions = Table()
-        actions.add(actionButton("PAKAI DI BENGKEL", styleGreen) {
-            if (selectedSlot >= 0) {
+        actions.add(actionButton("PAKAI DI BENGKEL", if (selected != null) styleGreen else styleDark) {
+            if (selected != null && selectedSlot >= 0) {
                 serviceSystem.useInventoryItem(selectedSlot)
                 panelStatusMessage = serviceSystem.lastStatusMessage
                 rebuildInventoryContent(); refreshHudText()
+            } else {
+                panelStatusMessage = "Slot kosong — ketuk slot berisi barang dulu, atau beli di Toko Bangunan Maju Jaya."
+                rebuildInventoryContent()
             }
         }).size(262f, 50f).padRight(10f)
-        actions.add(actionButton("JUAL KE TOKO", styleOrange) {
-            if (selectedSlot >= 0) {
+        actions.add(actionButton("JUAL KE TOKO", if (selected != null) styleOrange else styleDark) {
+            if (selected != null && selectedSlot >= 0) {
                 serviceSystem.sellInventoryItem(selectedSlot)
                 panelStatusMessage = serviceSystem.lastStatusMessage
                 rebuildInventoryContent(); refreshHudText()
+            } else {
+                panelStatusMessage = "Slot kosong — tidak ada barang yang bisa dijual."
+                rebuildInventoryContent()
             }
         }).size(262f, 50f)
         inventoryContentTable.add(actions).left().row()
@@ -3052,8 +3627,11 @@ class GameScreen(
         val clock = serviceSystem.dayCycle.getFormattedClock()
         clockLabel.setTextIfChanged(clock)
         phoneClockLabel.setTextIfChanged(clock)
-        moneyLabel.setTextIfChanged(
-            "Uang ${fmtRp(eco.money)}\nRep ${prog.reputation} • Cadang ${serviceSystem.partsStock}"
+        // Kiri atas hanya uang; rep/cadang tampil di panel QUEST.
+        moneyLabel.setTextIfChanged("Uang ${fmtRp(eco.money)}")
+        questInfoLabel.setTextIfChanged(
+            "Rep ${prog.reputation} • Cadang ${serviceSystem.partsStock} • " +
+                "Uang ${fmtRp(eco.money)}"
         )
         levelLabel.setTextIfChanged(
             "Bengkel Lv.${prog.workshopLevel} • EXP ${prog.workshopExp}/${prog.expForNextWorkshopLevel}\n" +
@@ -3093,8 +3671,8 @@ class GameScreen(
         )
         if (lastWorkshopOpen != open) {
             lastWorkshopOpen = open
-            openCloseButton.setText(if (open) "TUTUP BENGKEL" else "BUKA BENGKEL")
-            openCloseButton.style = if (open) styleRed else styleGreen
+            openCloseButton.setText(if (open) "TUTUP" else "BUKA")
+            openCloseButton.style = if (open) styleHudRed else styleHudGreen
         }
 
         val objectives = serviceSystem.objectiveLines()
@@ -3131,14 +3709,16 @@ class GameScreen(
 
         // Bar survival + peringatan lapar/haus (14.1.0).
         val survival = serviceSystem.saveLoad.survival
+        darahValueLabel.setTextIfChanged("${survival.darah.roundToInt()}")
+        makanValueLabel.setTextIfChanged("${survival.makan.roundToInt()}")
+        minumValueLabel.setTextIfChanged("${survival.minum.roundToInt()}")
         survivalLabel.setTextIfChanged(
-            "Makan ${survival.makan.roundToInt()}  •  Minum ${survival.minum.roundToInt()}  •  Darah ${survival.darah.roundToInt()}" +
-                when {
-                    survival.makanRendah && survival.minumRendah -> "\n[!] Lapar & haus! Mampir Warteg Sari Rasa (barat bengkel)"
-                    survival.makanRendah -> "\n[!] Lapar! Mampir Warteg Sari Rasa (barat bengkel)"
-                    survival.minumRendah -> "\n[!] Haus! Mampir Warteg Sari Rasa (barat bengkel)"
-                    else -> ""
-                }
+            when {
+                survival.makanRendah && survival.minumRendah -> "[!] Lapar & haus! Ke Warteg Sari Rasa (barat bengkel)"
+                survival.makanRendah -> "[!] Lapar! Ke Warteg Sari Rasa (barat bengkel)"
+                survival.minumRendah -> "[!] Haus! Ke Warteg Sari Rasa (barat bengkel)"
+                else -> ""
+            }
         )
         makanFill.scaleX = (survival.makan / 100f).coerceIn(0.02f, 1f)
         minumFill.scaleX = (survival.minum / 100f).coerceIn(0.02f, 1f)
@@ -3172,6 +3752,8 @@ class GameScreen(
         } else {
             targetPromptLabel.setTextIfChanged(if (anyOverlayOpen) "" else "+")
         }
+        // Tinggi panel info mengikuti peringatan lapar/haus.
+        if (hudElementActors.isNotEmpty()) applyHudLayout(hudActiveLayout)
     }
 
     /**
@@ -3209,10 +3791,13 @@ class GameScreen(
         sprintButton.touchable = touchable
         openCloseButton.touchable = touchable
         lockableButtons.forEach { it.touchable = touchable }
-        val alpha = if (locked) 0.45f else 1f
-        touchpad.color.a = alpha
-        interactButton.color.a = alpha
-        sprintButton.color.a = alpha
+        // Redup saat terkunci servis, tetap menghormati transparansi
+        // pilihan pemain di Atur HUD.
+        val lockFactor = if (locked) 0.45f else 1f
+        val activeLayout = hudActiveLayout
+        touchpad.color.a = activeLayout.getValue(HudElementId.JOYSTICK).alpha * lockFactor
+        interactButton.color.a = activeLayout.getValue(HudElementId.ACTION).alpha * lockFactor
+        sprintButton.color.a = activeLayout.getValue(HudElementId.SPRINT).alpha * lockFactor
 
         // Bubble ucapan pelanggan terdepan (jelaskan di kasir / bayar /
         // menunggu), diproyeksikan dari kepala NPC ke layar.
@@ -3368,6 +3953,8 @@ class GameScreen(
             camera.viewportHeight = height.toFloat()
             camera.update()
             hudStage.viewport.update(width, height, true)
+            // Layout HUD fraksi layar: sesuaikan + clamp ke ukuran baru.
+            applyHudLayout(hudActiveLayout)
             // Ukuran layar berubah: FBO dibuat ulang ukuran baru.
             disposeFrameBuffer()
             fboFailed = false
@@ -3399,7 +3986,7 @@ class GameScreen(
         serviceSystem.saveCurrentProgress()
         playerController.dispose()
         hudStage.dispose()
-        hudFont.dispose(); smallFont.dispose(); titleFont.dispose(); btnFont.dispose(); compactFont.dispose(); objectiveFont.dispose()
+        hudFont.dispose(); smallFont.dispose(); titleFont.dispose(); btnFont.dispose(); compactFont.dispose(); objectiveFont.dispose(); hudIconFont.dispose()
         disposeFrameBuffer()
         blitBatch.dispose()
         textures.forEach { it.dispose() }

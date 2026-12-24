@@ -13,8 +13,8 @@ android {
         applicationId = "com.bengkel.life"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
-        versionCode = 15
-        versionName = "14.1.0"
+        versionCode = 16
+        versionName = "14.1.1"
     }
 
     buildTypes {

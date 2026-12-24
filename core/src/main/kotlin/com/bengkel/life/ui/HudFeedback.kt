@@ -42,21 +42,66 @@ class ToastState {
 
 /** Margin kontrol sentuh dari tepi viewport UI 1280x720. */
 object HudLayout {
-    // v8: analog digeser lebih ke kanan & naik sedikit dari v7 (total
-    // margin 72/72) atas permintaan pengguna: total margin kiri ~104px
-    // (root pad 16 + pad sel 88) dan bawah ~92px (16 + 76), supaya
-    // jempol kiri tidak terlalu menempel sudut layar.
-    const val JOYSTICK_PAD_LEFT = 88f
-    const val JOYSTICK_PAD_BOTTOM = 76f
-    const val JOYSTICK_SIZE = 152f
-    // Tombol aksi kanan seimbang dengan analog v8: margin kanan total
-    // 88px (16 + 72), margin bawah sama dengan analog (total 92px).
-    const val ACTION_PAD_RIGHT = 72f
-    const val ACTION_PAD_BOTTOM = 76f
-    const val ROOT_PAD = 16f
+    // 14.1.1 revisi preview: kontrol tetap di area pojok bawah, tapi
+    // digeser sedikit ke dalam (margin 34px) agar tidak mepet tepi
+    // layar/bezel dan jempol nyaman; tiap sudut di-anchor tabel
+    // sendiri (fillParent) agar tidak terdorong ke tengah.
+    const val EDGE_PAD = 12f
+    const val JOYSTICK_SIZE = 150f
+    const val JOYSTICK_MARGIN_LEFT = 34f
+    const val JOYSTICK_MARGIN_BOTTOM = 34f
+    const val ACTION_MARGIN_RIGHT = 34f
+    const val ACTION_MARGIN_BOTTOM = 34f
+    // Nama lama dipertahankan untuk pemanggil/test lama.
+    const val JOYSTICK_PAD_LEFT = JOYSTICK_MARGIN_LEFT
+    const val JOYSTICK_PAD_BOTTOM = JOYSTICK_MARGIN_BOTTOM
+    const val ACTION_PAD_RIGHT = ACTION_MARGIN_RIGHT
+    const val ACTION_PAD_BOTTOM = ACTION_MARGIN_BOTTOM
+    const val ROOT_PAD = 0f
 
-    val joystickMarginLeft: Float get() = ROOT_PAD + JOYSTICK_PAD_LEFT
-    val joystickMarginBottom: Float get() = ROOT_PAD + JOYSTICK_PAD_BOTTOM
-    val actionMarginRight: Float get() = ROOT_PAD + ACTION_PAD_RIGHT
-    val actionMarginBottom: Float get() = ROOT_PAD + ACTION_PAD_BOTTOM
+    // 14.1.1: tombol HUD kecil semi-transparan di tepi kanan.
+    const val ICON_BUTTON_SIZE = 56f
+    const val QUEST_BUTTON_WIDTH = 78f
+    const val MANAGE_BUTTON_WIDTH = 86f
+    const val ICON_BUTTON_GAP = 6f
+    // AKSI (ikon kunci inggris) paling pojok kanan bawah, LARI (ikon
+    // orang berlari) tepat di kirinya sebaris, sama-sama nempel bawah.
+    const val ACTION_BUTTON_SIZE = 104f
+    const val SPRINT_BUTTON_SIZE = 80f
+    const val ACTION_GAP = 18f
+    const val OPEN_CLOSE_WIDTH = 92f
+    const val OPEN_CLOSE_HEIGHT = 40f
+    const val OPEN_CLOSE_GAP = 16f
+    // Hotbar dikecilkan dan dirapatkan ke tepi bawah (bukan mengambang
+    // di tengah layar): 5 slot 44px, total lebar 244px.
+    const val HOTBAR_SLOTS = 5
+    const val HOTBAR_SLOT_SIZE = 44f
+    const val HOTBAR_GAP = 4f
+    const val HOTBAR_PAD = 4f
+    const val HOTBAR_MARGIN_BOTTOM = 20f
+    // Panel kiri atas ringkas: hanya jam, uang, darah, makan, minum.
+    const val INFO_PANEL_WIDTH = 212f
+
+    /** Lebar deretan tombol kanan atas (QUEST/HP/TAS/KELOLA/pause). */
+    val topRightWidth: Float
+        get() = QUEST_BUTTON_WIDTH + ICON_BUTTON_SIZE * 3 +
+            MANAGE_BUTTON_WIDTH + ICON_BUTTON_GAP * 4
+    /** Lebar hotbar termasuk padding wadahnya. */
+    val hotbarWidth: Float
+        get() = HOTBAR_SLOTS * HOTBAR_SLOT_SIZE +
+            (HOTBAR_SLOTS - 1) * HOTBAR_GAP + HOTBAR_PAD * 2
+    /** Tinggi hotbar termasuk padding wadahnya. */
+    val hotbarHeight: Float
+        get() = HOTBAR_SLOT_SIZE + HOTBAR_PAD * 2
+    /** Tinggi kanan bawah: pill BUKA di atas baris LARI+AKSI pojok. */
+    val rightStackHeight: Float
+        get() = OPEN_CLOSE_HEIGHT + OPEN_CLOSE_GAP + ACTION_BUTTON_SIZE
+    /** Lebar baris pojok kanan bawah LARI + jarak + AKSI. */
+    val rightControlsWidth: Float
+        get() = SPRINT_BUTTON_SIZE + ACTION_GAP + ACTION_BUTTON_SIZE
+
+    val joystickMarginLeft: Float get() = JOYSTICK_MARGIN_LEFT
+    val joystickMarginBottom: Float get() = JOYSTICK_MARGIN_BOTTOM
+    val actionMarginRight: Float get() = ACTION_MARGIN_RIGHT
+    val actionMarginBottom: Float get() = ACTION_MARGIN_BOTTOM
 }
