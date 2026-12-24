@@ -64,6 +64,8 @@ import com.bengkel.life.workshop.SUPPLIER_BIG_COST
 import com.bengkel.life.workshop.SUPPLIER_SMALL_COST
 import com.bengkel.life.workshop.WorkshopServiceSystem
 import com.bengkel.life.economy.EconomySystem
+import com.bengkel.life.survival.WartegItem
+import com.bengkel.life.survival.WartegPurchaseStatus
 import kotlin.math.roundToInt
 
 class GameScreen(
@@ -488,6 +490,17 @@ class GameScreen(
     private val inventoryTitleLabel = Label("", titleStyle).apply { setEllipsis(true) }
     private val shopOverlay: Table
     private val shopContentTable = Table()
+    private val wartegOverlay: Table
+    private val wartegContentTable = Table()
+    private var isWartegOpen = false
+    // Bar survival 14.1.0 di panel info HUD.
+    private val survivalLabel = Label("", compactWhiteStyle).apply { setWrap(true) }
+    private val makanFill = Image(roundedDrawable(Color(0.95f, 0.62f, 0.18f, 1f), 6)).apply { setOrigin(0f, 0f) }
+    private val minumFill = Image(roundedDrawable(Color(0.25f, 0.65f, 0.95f, 1f), 6)).apply { setOrigin(0f, 0f) }
+    private val darahFill = Image(roundedDrawable(Color(0.90f, 0.28f, 0.32f, 1f), 6)).apply { setOrigin(0f, 0f) }
+    private var prevServiceOrderId: Int? = null
+    private var prevServiceInService = false
+    private var survivalWarnTimer = 0f
 
     private var currentTab: ManagementTab = ManagementTab.STORY_QUEST
     private var currentPhoneApp: PhoneApp = PhoneApp.BERITA
@@ -520,14 +533,17 @@ class GameScreen(
     private var fpsWindowSeconds = 0f
 
     private val anyOverlayOpen: Boolean
-        get() = isManagementOpen || isPhoneOpen || isInventoryOpen || isShopOpen || isPaused || isDialogueOpen || isNameOpen
+        get() = isManagementOpen || isPhoneOpen || isInventoryOpen || isShopOpen || isWartegOpen || isPaused || isDialogueOpen || isNameOpen
 
     init {
         lookSensitivity = GameSettings.sensitivity
         playerController.lookSensitivity = lookSensitivity
         applyQuality()
         MusicManager.start()
-        if (resetNewGame) serviceSystem.resetNewGame()
+        if (resetNewGame) {
+            serviceSystem.resetNewGame()
+            serviceSystem.saveLoad.survival.reset()
+        }
         // Posisi pemain tersimpan v9 (save lama -> spawn aman di depan bengkel).
         val savedPos = serviceSystem.lastKnownPlayerPosition
         playerController.teleportTo(savedPos.x, savedPos.z, savedPos.yaw)
@@ -738,6 +754,8 @@ class GameScreen(
         hudStage.addActor(inventoryOverlay)
         shopOverlay = buildShopOverlay().apply { isVisible = false }
         hudStage.addActor(shopOverlay)
+        wartegOverlay = buildWartegOverlay().apply { isVisible = false }
+        hudStage.addActor(wartegOverlay)
         pauseOverlay = buildPauseOverlay().apply { isVisible = false }
         hudStage.addActor(pauseOverlay)
         dialogueOverlay = buildDialogueOverlay().apply { isVisible = false }
@@ -910,6 +928,15 @@ class GameScreen(
                 add(workshopExpFill).width(234f).height(7f).left()
             }
             infoPanel.add(expBarBg).width(242f).left().padTop(3f).row()
+            infoPanel.add(survivalLabel).width(242f).left().padTop(5f).row()
+            for (fill in listOf(makanFill, minumFill, darahFill)) {
+                val bg = Table().apply {
+                    background = roundedDrawable(Color(0.08f, 0.11f, 0.16f, 0.95f), 6)
+                    pad(2f)
+                    add(fill).width(234f).height(7f).left()
+                }
+                infoPanel.add(bg).width(242f).left().padTop(2f).row()
+            }
             infoPanel.add(divider()).width(242f).height(2f).padTop(5f).padBottom(3f).row()
             infoPanel.add(objectiveTitleLabel).width(242f).left().row()
             for (label in objectiveLabels) {
@@ -1137,8 +1164,24 @@ class GameScreen(
         refreshHudText()
     }
 
+    private fun nearWarteg(): Boolean {
+        val serve = world3D.wartegServePosition
+        val dx = playerController.position.x - serve.x
+        val dz = playerController.position.z - serve.z
+        return dx * dx + dz * dz <= 3.2f * 3.2f
+    }
+
+    private fun toggleWarteg(forceOpen: Boolean? = null) {
+        val open = forceOpen ?: !isWartegOpen
+        if (open) closeAllOverlays()
+        isWartegOpen = open
+        wartegOverlay.isVisible = open
+        if (open) { panelStatusMessage = ""; rebuildWartegContent() }
+    }
+
     private fun triggerInteraction() {
         if (serviceSystem.isPlayerLockedByService) return
+        if (nearWarteg()) { toggleWarteg(true); return }
         val focused = interactionSystem.focusedTarget
         if (focused?.kind == InteractableKind.PAMAN && !serviceSystem.introDone) {
             showDialogue()
@@ -1244,6 +1287,7 @@ class GameScreen(
         isPhoneOpen = false; phoneOverlay.isVisible = false
         isInventoryOpen = false; inventoryOverlay.isVisible = false
         isShopOpen = false; shopOverlay.isVisible = false
+        isWartegOpen = false; wartegOverlay.isVisible = false
         isDialogueOpen = false; dialogueOverlay.isVisible = false
         if (isPaused) {
             isPaused = false; pauseOverlay.isVisible = false
@@ -2623,6 +2667,86 @@ class GameScreen(
     }
 
     // ------------------------------------------------------------------
+    // Overlay: warteg (14.1.0)
+    // ------------------------------------------------------------------
+
+    private fun buildWartegOverlay(): Table {
+        val card = overlayCard(736f)
+        card.add(
+            modernHeader("WR", Label("WARTEG SARI RASA", titleStyle), chipOrange,
+                actionButton("X", styleRed) { toggleWarteg(false) })
+        ).fillX().padBottom(10f).row()
+        card.add(wartegContentTable).expand().fill().top().left()
+        return dimContainer(card)
+    }
+
+    private fun rebuildWartegContent() {
+        wartegContentTable.clearChildren()
+        val survival = serviceSystem.saveLoad.survival
+        wartegContentTable.add(
+            Label(
+                "${world3D.wartegVendorName}: \"Halo, Mas ${serviceSystem.playerName}! Capek habis servis? " +
+                    "Makan dulu sini, lauknya masih hangat.\"",
+                smallStyle
+            ).apply { setWrap(true) }
+        ).width(680f).left().padBottom(8f).row()
+        val chipRow = Table()
+        chipRow.add(infoChip("Uang ${fmtRp(serviceSystem.economy.money)}", chipOrange)).padRight(8f)
+        chipRow.add(infoChip("Makan ${survival.makan.roundToInt()}")).padRight(8f)
+        chipRow.add(infoChip("Minum ${survival.minum.roundToInt()}")).padRight(8f)
+        chipRow.add(infoChip("Darah ${survival.darah.roundToInt()}", chipDark))
+        wartegContentTable.add(chipRow).left().padBottom(10f).row()
+        panelStatusRow(680f)?.let {
+            wartegContentTable.add(it).width(680f).left().padBottom(10f).row()
+        }
+        val grid = Table()
+        WartegItem.entries.forEachIndexed { i, item ->
+            val cell = Table().apply {
+                background = themeCardAlt
+                pad(7f, 9f, 7f, 9f)
+            }
+            val efek = buildString {
+                if (item.tambahMakan > 0) append("Makan +${item.tambahMakan.roundToInt()} ")
+                if (item.tambahMinum > 0) append("Minum +${item.tambahMinum.roundToInt()} ")
+                if (item.tambahDarah > 0) append("Darah +${item.tambahDarah.roundToInt()}")
+            }.trim()
+            cell.add(
+                Label("${item.displayName}\n${fmtRp(item.harga)} • $efek", smallStyle).apply { setWrap(true) }
+            ).width(208f).left()
+            cell.add(actionButton("BELI", styleGreen) {
+                val result = survival.beliDanKonsumsi(item, serviceSystem.economy)
+                panelStatusMessage = when (result.status) {
+                    WartegPurchaseStatus.BERHASIL ->
+                        "${world3D.wartegVendorName}: \"Silakan, ${item.displayName}-nya!\" Makan ${survival.makan.roundToInt()}, Minum ${survival.minum.roundToInt()}, Darah ${survival.darah.roundToInt()}."
+                    WartegPurchaseStatus.UANG_TIDAK_CUKUP ->
+                        "Uangmu kurang untuk ${item.displayName} (${fmtRp(item.harga)})."
+                    WartegPurchaseStatus.SUDAH_PENUH ->
+                        "Kamu sudah kenyang/penuh untuk ${item.displayName}."
+                }
+                if (result.berhasil) serviceSystem.saveCurrentProgress()
+                rebuildWartegContent(); refreshHudText()
+            }).size(102f, 48f)
+            grid.add(cell).pad(2f, 1f, 6f, 1f)
+            if (i % 2 == 1) grid.row()
+        }
+        wartegContentTable.add(grid).left().row()
+        wartegContentTable.add(
+            Label("Servis kendaraan menguras Makan & Minum (dasar -10, makin sulit makin besar). Kalau lapar/haus, darah berkurang.", smallStyle)
+                .apply { setWrap(true) }
+        ).width(680f).left().padTop(10f).row()
+    }
+
+    fun openWartegPreview() = toggleWarteg(true)
+    fun teleportPreview(x: Float, z: Float, yaw: Float) {
+        closeAllOverlays()
+        playerController.teleportTo(x, z, yaw)
+    }
+    fun survivalPreview(makan: Float, minum: Float, darah: Float) {
+        serviceSystem.saveLoad.survival.restoreState(makan, minum, darah)
+        refreshHudText()
+    }
+
+    // ------------------------------------------------------------------
     // Overlay: panel kelola (cerita/quest/keuangan/upgrade/karyawan/peta)
     // ------------------------------------------------------------------
 
@@ -3005,8 +3129,25 @@ class GameScreen(
             }
         )
 
+        // Bar survival + peringatan lapar/haus (14.1.0).
+        val survival = serviceSystem.saveLoad.survival
+        survivalLabel.setTextIfChanged(
+            "Makan ${survival.makan.roundToInt()}  •  Minum ${survival.minum.roundToInt()}  •  Darah ${survival.darah.roundToInt()}" +
+                when {
+                    survival.makanRendah && survival.minumRendah -> "\n[!] Lapar & haus! Mampir Warteg Sari Rasa (barat bengkel)"
+                    survival.makanRendah -> "\n[!] Lapar! Mampir Warteg Sari Rasa (barat bengkel)"
+                    survival.minumRendah -> "\n[!] Haus! Mampir Warteg Sari Rasa (barat bengkel)"
+                    else -> ""
+                }
+        )
+        makanFill.scaleX = (survival.makan / 100f).coerceIn(0.02f, 1f)
+        minumFill.scaleX = (survival.minum / 100f).coerceIn(0.02f, 1f)
+        darahFill.scaleX = (survival.darah / 100f).coerceIn(0.02f, 1f)
+
         val focused = interactionSystem.focusedTarget
-        if (focused != null && !anyOverlayOpen) {
+        if (nearWarteg() && !anyOverlayOpen) {
+            targetPromptLabel.setTextIfChanged("[ ${world3D.wartegVendorName} — Warteg Sari Rasa: BELI MAKAN/MINUM ]")
+        } else if (focused != null && !anyOverlayOpen) {
             val actionHint = when (focused.kind) {
                 InteractableKind.SERVICE_VEHICLE -> when (active?.status) {
                     null -> "Mulai Servis"
@@ -3141,6 +3282,33 @@ class GameScreen(
                     playerController.update(clampedDelta, touchpad)
                 }
                 serviceSystem.update(clampedDelta)
+                // Survival 14.1.0: servis selesai oleh pemain menguras
+                // makan/minum (-10 dasar, lebih besar bila sulit);
+                // karyawan tidak menguras pemain.
+                val svc = serviceSystem.activeOrder
+                val inSvc = svc != null && svc.status == ServiceTaskStatus.IN_SERVICE
+                if (prevServiceInService && svc != null && svc.id == prevServiceOrderId &&
+                    svc.status == ServiceTaskStatus.READY_FOR_PICKUP && !svc.servicedByEmployee
+                ) {
+                    val drain = serviceSystem.saveLoad.survival.onServiceCompleted(svc)
+                    showToast("Servis selesai! Energi terkuras: Makan & Minum -${drain.pengurangan.roundToInt()}")
+                }
+                prevServiceOrderId = svc?.id
+                prevServiceInService = inSvc
+                val survival = serviceSystem.saveLoad.survival
+                val survResult = survival.update(clampedDelta)
+                if (survResult.baruPingsan || survival.pingsan) {
+                    survival.tanganiPingsan()
+                    playerController.teleportTo(0f, 7.5f, -90f)
+                    showToast("Kamu pingsan kelelahan! Bangun di bengkel, darah pulih sebagian. Makan & minum di Warteg Sari Rasa ya.")
+                    serviceSystem.saveCurrentProgress()
+                } else {
+                    survivalWarnTimer -= clampedDelta
+                    if ((survival.makanRendah || survival.minumRendah) && survivalWarnTimer <= 0f) {
+                        survivalWarnTimer = 45f
+                        showToast("Perut keroncongan... darah bisa berkurang. Mampir Warteg Sari Rasa di barat bengkel.")
+                    }
+                }
                 interactionSystem.update()
                 // Posisi terakhir untuk autosave momen penting (tanpa simpan per frame).
                 positionSaveTimer += clampedDelta

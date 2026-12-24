@@ -242,6 +242,14 @@ class WorkshopWorld3D(
         Vector3(-57.5f, 0f, 46.15f), Vector3(57.5f, 0f, 46.15f),
         Vector3(57.5f, 0f, 36.85f), Vector3(-57.5f, 0f, 36.85f)
     ))
+    // 14.1.0: loop distrik baru memakai sambungan vertikal x=+-38
+    // (lajur selatan x=+-39,5), jalan pertokoan z=48 lajur selatan
+    // (z=49,85 arah barat, berlawanan lajur rute pertokoan lama) dan
+    // jalan distrik baru z=74 lajur utara (z=72,15 arah timur).
+    private val routeDistrikSelatan = TrafficRoute(listOf(
+        Vector3(-39.5f, 0f, 72.15f), Vector3(39.5f, 0f, 72.15f),
+        Vector3(39.5f, 0f, 49.85f), Vector3(-39.5f, 0f, 49.85f)
+    ))
 
     /** Daftarkan kendaraan lalu lintas pada rute loop + part lampunya. */
     private fun addTraffic(
@@ -281,6 +289,7 @@ class WorkshopWorld3D(
     private lateinit var customerActors: CustomerActorManager
     private var statusBeacon: AssetGroup? = null
     private var kasirGroup: AssetGroup? = null
+    private var wartegVendorGroup: AssetGroup? = null
     private var pamanGroup: AssetGroup? = null
     private var signGroup: AssetGroup? = null
     // Peralatan upgrade: grup dinamis yang disembunyikan (skala ~0)
@@ -309,6 +318,32 @@ class WorkshopWorld3D(
     private var questMarkerGroup: AssetGroup? = null
     private var activeQuestMarkerId: String? = null
     private var questIdlePendingDelta = 0f
+
+    // ------------------------------------------------------------------
+    // API publik 14.1.0: Warteg Sari Rasa & distrik selatan.
+    // Parent (GameScreen) memakai ini untuk interaksi/menu warteg dan
+    // penunjuk arah distrik; semua Vector3 adalah salinan baru.
+    // ------------------------------------------------------------------
+
+    /** Nama pedagang warteg (konstanta; sama dengan [WARTEG_VENDOR_NAME]). */
+    val wartegVendorName: String get() = WARTEG_VENDOR_NAME
+
+    /** Pusat bangunan Warteg Sari Rasa (x=-30, z=3, menghadap selatan). */
+    val wartegPosition: Vector3 get() = Vector3(WARTEG_X, 0f, WARTEG_Z)
+
+    /** Posisi Mbak Sari di belakang etalase, menghadap pelanggan (+Z). */
+    val wartegVendorPosition: Vector3
+        get() = wartegVendorGroup?.let { Vector3(it.position) }
+            ?: Vector3(WARTEG_X, 0.14f, WARTEG_VENDOR_Z)
+
+    /** Titik berdiri pemain di depan etalase (area bebas collider). */
+    val wartegServePosition: Vector3 get() = Vector3(WARTEG_X, 0f, 6.9f)
+
+    /** Pusat distrik baru Kampung Aether Selatan (jalan z=74). */
+    val distrikSelatanPosition: Vector3 get() = Vector3(0f, 0f, 74f)
+
+    /** Nama distrik baru di ujung selatan kota. */
+    val distrikSelatanName: String get() = DISTRIK_SELATAN_NAME
 
     /** Posisi NPC quest per id (salinan; aman diubah pemanggil). */
     val questNpcPositions: Map<String, Vector3>
@@ -420,6 +455,8 @@ class WorkshopWorld3D(
     init {
         customerActors = CustomerActorManager(assets, dynamicGroups, dynamicLightParts, physicsWorld)
         buildEnvironment()
+        buildDistrikSelatan()
+        buildWarteg()
         buildBoundary()
         buildWorkshopInterior()
         buildVehicles()
@@ -1216,7 +1253,7 @@ class WorkshopWorld3D(
                 x, 1.96f, z, yaw
             )
         }
-        spanduk("WARTEG BAROKAH", "NASI CAMPUR - AYAM - SOTO", -16f, 20.7f, 180f,
+        spanduk("WARUNG KOPI JAYA", "KOPI - GORENGAN - MIE", -16f, 20.7f, 180f,
             col(0xF2E3C9), col(0x14532D), col(0xC0392B))
         spanduk("FOTOKOPI SINAR", "PRINT - JILID - LAMINATING", -24.9f, 7.7f, 0f,
             col(0xD6E4EC), Palette.NAVY, col(0xF28C1E))
@@ -1561,8 +1598,8 @@ class WorkshopWorld3D(
 
     private fun buildEnvironment() {
         val ground = AssetGroup()
-        // tanah rumput kota v9 (batas x -68..68, z -58..62) + latar luar
-        assets.box(ground, 200f, 0.5f, 190f, 0f, -0.26f, 2f, Palette.GRASS)
+        // tanah rumput kota 14.1.0 (batas x -68..68, z -58..88,5) + latar luar
+        assets.box(ground, 200f, 0.5f, 220f, 0f, -0.26f, 6f, Palette.GRASS)
         // halaman depan bengkel (paving)
         assets.box(ground, 30f, 0.08f, 5.5f, 0f, 0.02f, 7.25f, Palette.CONCRETE, tex = "floor_concrete.png")
         // area parkir paving
@@ -1574,14 +1611,17 @@ class WorkshopWorld3D(
         // horizontal: pusat z, lebar, panjang (x -59..59 kecuali utama)
         val hRoads = listOf(
             Triple(14f, 8f, 170f), Triple(-42f, 5f, 118f), Triple(-25f, 5f, 118f),
-            Triple(35f, 5f, 118f), Triple(48f, 5f, 118f)
+            Triple(35f, 5f, 118f), Triple(48f, 5f, 118f),
+            Triple(74f, 5f, 118f) // 14.1.0: jalan distrik Kampung Aether Selatan
         )
-        val vRoads = listOf(-56f, -38f, 38f, 56f) // pusat x, lebar 6, z -44,5..50,5
+        // pusat x, lebar 6; 14.1.0 disambung ke selatan z -44,5..76,5
+        // melewati pertokoan selatan sampai jalan distrik z=74
+        val vRoads = listOf(-56f, -38f, 38f, 56f)
         for ((cz, w, len) in hRoads) {
             assets.box(ground, len, 0.10f, w, 0f, 0.05f, cz, Palette.ASPHALT)
         }
         for (cx in vRoads) {
-            assets.box(ground, 6f, 0.10f, 95f, cx, 0.045f, 3f, Palette.ASPHALT)
+            assets.box(ground, 6f, 0.10f, 121f, cx, 0.045f, 16f, Palette.ASPHALT)
         }
         // trotoar tersegmentasi: tidak menembus aspal persimpangan,
         // dipotong <=20 m per potong supaya ikut merge + culling sel.
@@ -1623,8 +1663,8 @@ class WorkshopWorld3D(
             sidewalkRun(true, cz + w / 2f + 0.65f, -59f, 59f, vCuts)
         }
         for (cx in vRoads) {
-            sidewalkRun(false, cx - 3.65f, -44.5f, 50.5f, hCuts)
-            sidewalkRun(false, cx + 3.65f, -44.5f, 50.5f, hCuts)
+            sidewalkRun(false, cx - 3.65f, -44.5f, 76.5f, hCuts)
+            sidewalkRun(false, cx + 3.65f, -44.5f, 76.5f, hCuts)
         }
         // marka tengah putus-putus (kosong di persimpangan & zebra)
         for ((cz, _, _) in hRoads) {
@@ -1641,7 +1681,7 @@ class WorkshopWorld3D(
         }
         for (cx in vRoads) {
             var mz = -42.8f
-            while (mz <= 48.8f) {
+            while (mz <= 74.8f) {
                 val nearCrossing = hRoads.any { (cz, w, _) -> abs(mz - cz) < w / 2f + 1.8f }
                 if (!nearCrossing) {
                     assets.box(ground, 0.16f, 0.02f, 2.0f, cx, 0.11f, mz, Palette.WHITE)
@@ -1656,13 +1696,13 @@ class WorkshopWorld3D(
         for (i in 0 until 6) {
             assets.box(ground, 2.6f, 0.02f, 0.62f, 8f, 0.11f, 10.9f + i * 1.28f, Palette.WHITE)
         }
-        for (cz in listOf(-42f, 35f, 48f)) {
+        for (cz in listOf(-42f, 35f, 48f, 74f)) {
             for (i in 0 until 5) {
                 assets.box(ground, 2.6f, 0.02f, 0.58f, 0f, 0.11f, cz - 1.9f + i * 0.95f, Palette.WHITE)
             }
         }
         addStatic(ground, 0f, 0f, 0f)
-        addCollider(200f, 0.5f, 190f, 0f, -0.26f, 2f)
+        addCollider(200f, 0.5f, 220f, 0f, -0.26f, 6f)
 
         // ---- Bengkel utama (fasad lampu dikeluarkan dari merge) ----
         val bengkel = BangunanAsset.bengkelUtama(assets)
@@ -1796,7 +1836,9 @@ class WorkshopWorld3D(
             Triple(-11f, 19.55f, 1.1f), Triple(11.5f, 19.55f, 1.0f),
             Triple(-26f, 8.6f, 1.2f), Triple(27f, 8.6f, 1.15f),
             Triple(-30f, -6f, 1.1f), Triple(30f, -6f, 1.05f),
-            Triple(-30f, 4f, 1.0f), Triple(30f, 4f, 1.1f),
+            // pohon lama (-30,4) kini di dalam Warteg Sari Rasa: pindah
+            // ke timur laut warteg, bebas footprint toko suku cadang
+            Triple(-25f, -4f, 1.0f), Triple(30f, 4f, 1.1f),
             Triple(-14.5f, -51f, 1.1f), Triple(0.5f, -51f, 1.0f),
             Triple(15.5f, -51f, 1.15f), Triple(35f, -51f, 1.05f),
             Triple(-14.5f, -32.5f, 1.0f), Triple(0.5f, -32.5f, 1.1f),
@@ -1806,7 +1848,9 @@ class WorkshopWorld3D(
             Triple(-15f, 25f, 1.1f), Triple(15f, 25f, 1.0f),
             Triple(-63f, -38f, 1.2f), Triple(63f, -38f, 1.15f),
             Triple(-63f, 56f, 1.1f), Triple(63f, 56f, 1.2f),
-            Triple(-35f, 56f, 1.0f), Triple(35f, 56f, 1.05f)
+            // pohon lama (+-35,56) kini di tepi aspal sambungan vertikal
+            // x=+-38 (aspal mulai |x|=35): geser ke rumput celah ruko
+            Triple(-32f, 56f, 1.0f), Triple(32f, 56f, 1.05f)
         )
         for ((tx, tz, ts) in treeSpots) addTree(tx, tz, ts)
         for ((sx, sz) in listOf(-13.2f to 9.5f, 13.2f to 9.5f, -8.6f to 20.3f, 8.6f to 20.3f,
@@ -1871,6 +1915,382 @@ class WorkshopWorld3D(
         addStatic(sky, 0f, 0f, 0f)
     }
 
+
+    // ------------------------------------------------------------------
+    // Distrik baru 14.1.0: Kampung Aether Selatan (jalan z=74)
+    // ------------------------------------------------------------------
+
+    /**
+     * Warung/kios kecil distrik: badan + etalase kaca + awning garis +
+     * papan nama terbaca + teras bangku panjang. Hadap +Z lokal,
+     * footprint lokal x +-4,2, z -4,0..4,0 (sesuai MapBounds).
+     * Detail kecil diberi detailLevel 1 supaya LOD jarak bekerja.
+     */
+    private fun addWarungKecil(
+        x: Float, z: Float, yawDeg: Float, sign: String, subtitle: String,
+        wall: Color, accent: Color
+    ) {
+        val g = AssetGroup()
+        fun detail(part: AssetPart): AssetPart { part.detailLevel = 1; return part }
+        assets.box(g, 8.4f, 0.14f, 8.0f, 0f, 0.07f, 0f, Palette.CONCRETE, tex = "floor_concrete.png")
+        assets.box(g, 7.6f, 3.1f, 5.0f, 0f, 1.69f, -1.1f, wall)
+        assets.box(g, 7.7f, 0.75f, 5.1f, 0f, 0.51f, -1.1f, accent)
+        assets.box(g, 8.2f, 0.16f, 5.8f, 0f, 3.38f, -1.0f, Palette.WHITE, tex = "roof_metal.png", rx = 6f)
+        assets.box(g, 7.8f, 0.09f, 2.3f, 0f, 2.74f, 2.5f, Palette.WHITE, tex = "awning_stripes.png", rx = 14f)
+        for (px in listOf(-3.7f, 3.7f)) {
+            assets.cylinder(g, 0.07f, 2.62f, px, 1.31f, 3.4f, Palette.STEEL_DARK, divisions = 10)
+        }
+        // etalase kaca + pintu + jendela samping
+        assets.box(g, 3.5f, 1.6f, 0.10f, -1.65f, 1.62f, 1.43f, Palette.GLASS_LIGHT, gloss = true, alpha = 0.55f)
+        detail(assets.box(g, 3.6f, 0.10f, 0.14f, -1.65f, 2.46f, 1.44f, Palette.WOOD_DARK))
+        detail(assets.box(g, 3.6f, 0.10f, 0.14f, -1.65f, 0.80f, 1.44f, Palette.WOOD_DARK))
+        for (i in 0 until 3) {
+            detail(assets.box(g, 0.72f, 0.42f, 0.30f, -2.75f + i * 1.05f, 1.05f, 1.30f,
+                listOf(col(0xC0392B), col(0xF2C230), col(0x2E7D4F))[i], gloss = true))
+        }
+        assets.box(g, 1.1f, 2.4f, 0.12f, 2.55f, 1.34f, 1.43f, Palette.WOOD_DARK, tex = "wood_planks.png")
+        detail(assets.sphere(g, 0.05f, 2.15f, 1.34f, 1.53f, Palette.CHROME, gloss = true))
+        // papan nama utama + spanduk kecil di awning
+        absorb(
+            g, textPanel(listOf(sign), 5.8f, 0.98f, col(0xF2E3C9), col(0x14532D),
+                accent = accent, jitter = true, subtitle = subtitle),
+            0f, 3.95f, 1.30f
+        )
+        for (px in listOf(-2.5f, 2.5f)) {
+            detail(assets.cylinder(g, 0.035f, 0.65f, px, 3.42f, 1.30f, Palette.STEEL_DARK, divisions = 8))
+        }
+        // bangku panjang + meja teras + krat minuman + galon
+        assets.box(g, 3.1f, 0.08f, 0.42f, -1.55f, 0.48f, 3.05f, Palette.WOOD)
+        for (lx in listOf(-2.85f, -0.25f)) {
+            detail(assets.box(g, 0.09f, 0.48f, 0.36f, lx, 0.24f, 3.05f, Palette.WOOD_DARK))
+        }
+        assets.box(g, 1.15f, 0.07f, 0.75f, 1.65f, 0.74f, 2.95f, Palette.WOOD)
+        for (lx in listOf(1.2f, 2.1f)) for (lz in listOf(2.68f, 3.22f)) {
+            detail(assets.box(g, 0.07f, 0.74f, 0.07f, lx, 0.37f, lz, Palette.WOOD_DARK))
+        }
+        detail(assets.box(g, 0.62f, 0.34f, 0.46f, 3.35f, 0.31f, 2.2f, col(0x1F5FA8), ry = 8f, gloss = true))
+        detail(assets.box(g, 0.62f, 0.34f, 0.46f, 3.30f, 0.66f, 2.22f, col(0xC0392B), ry = -6f, gloss = true))
+        detail(assets.cylinder(g, 0.17f, 0.52f, -3.45f, 0.40f, 2.35f, col(0x7FA8BC),
+            divisions = 12, alpha = 0.8f, gloss = true))
+        addStatic(g, x, 0f, z, yawDeg)
+        localCollider(x, z, yawDeg, 0f, -1.1f, 7.6f, 5.0f, 3.3f)
+        localCollider(x, z, yawDeg, -3.7f, 3.4f, 0.25f, 0.25f, 2.7f)
+        localCollider(x, z, yawDeg, 3.7f, 3.4f, 0.25f, 0.25f, 2.7f)
+        localCollider(x, z, yawDeg, -1.55f, 3.05f, 3.2f, 0.55f, 0.75f)
+        localCollider(x, z, yawDeg, 1.65f, 2.95f, 1.25f, 0.85f, 0.95f)
+    }
+
+    /**
+     * Distrik baru di ujung selatan yang dulu putus di tembok z=62:
+     * jalan vertikal x=+-38/+-56 kini menyambung ke jalan horizontal
+     * z=74 (aspal/trotoar/marka di buildEnvironment), dengan baris
+     * ruko/rumah/warung di kedua sisi, taman kampung, papan nama
+     * distrik di kedua sambungan vertikal, lampu jalan, dan pohon.
+     * Pola addHouse/addRuko yang ada dipakai ulang (merge + LOD sama),
+     * jadi tambahan draw call hanya bucket sel spasial baru.
+     */
+    private fun buildDistrikSelatan() {
+        val houseStyles = listOf(
+            Triple(col(0xF2DCC8), col(0x8A4A2E), col(0x5E3420)),
+            Triple(col(0xDCE8D8), col(0x5A6E46), col(0x3E4A34)),
+            Triple(col(0xF0E4CC), col(0xA84A32), Palette.WOOD_DARK)
+        )
+        // Baris utara jalan z=74 (menghadap selatan ke jalan distrik)
+        addRuko(-47f, 65f, 0f, col(0xE8DCC8), col(0x1E7A46))
+        addHouse(-22f, 64.7f, 0f, houseStyles[0].first, houseStyles[0].second, houseStyles[0].third)
+        addWarungKecil(-7f, 65.75f, 0f, "WARUNG KOPI BU NING", "KOPI - GORENGAN - MIE",
+            col(0xF2E3C9), col(0xB85C1E))
+        addHouse(8f, 64.7f, 0f, houseStyles[1].first, houseStyles[1].second, houseStyles[1].third)
+        addRuko(23f, 65f, 0f, col(0xD6E4EC), col(0xC0392B))
+        addHouse(47f, 64.7f, 0f, houseStyles[2].first, houseStyles[2].second, houseStyles[2].third)
+        // Baris selatan jalan z=74 (menghadap utara), taman di tengah
+        addHouse(-47f, 83.3f, 180f, houseStyles[1].first, houseStyles[1].second, houseStyles[1].third)
+        addRuko(-22f, 82.85f, 180f, col(0xF2E8CF), col(0x2E6DA4))
+        addHouse(23f, 83.3f, 180f, houseStyles[0].first, houseStyles[0].second, houseStyles[0].third)
+        addWarungKecil(47f, 82.25f, 180f, "TOKO KELONTONG JAYA", "SEMBAKO - PULSA - GAS LPG",
+            col(0xE4EBD8), col(0x14532D))
+
+        // ---- Taman Kampung Selatan (x -13..13, z 77,9..86,6) ----
+        val taman = AssetGroup()
+        assets.box(taman, 26f, 0.09f, 8.7f, 0f, 0.045f, 82.25f, Palette.GRASS_DARK)
+        assets.box(taman, 26f, 0.11f, 1.7f, 0f, 0.055f, 82.25f, Palette.CURB)
+        assets.box(taman, 1.7f, 0.11f, 8.7f, 0f, 0.055f, 82.25f, Palette.CURB)
+        for (px in listOf(-11f, -5.5f, 5.5f, 11f)) {
+            assets.sphere(taman, 0.55f, px, 0.42f, 79.1f, Palette.LEAF, sy = 0.8f)
+            assets.sphere(taman, 0.55f, px, 0.42f, 85.4f, Palette.LEAF_LIGHT, sy = 0.8f)
+        }
+        // ayunan sederhana barat + perosotan timur (detail taman anak)
+        for (px in listOf(-8.6f, -5.4f)) {
+            assets.cylinder(taman, 0.05f, 2.2f, px, 1.1f, 84.9f, Palette.STEEL_DARK, divisions = 8)
+        }
+        assets.cylinder(taman, 0.045f, 3.4f, -7f, 2.22f, 84.9f, Palette.STEEL_DARK, rz = 90f, divisions = 8)
+        for (px in listOf(-7.85f, -6.15f)) {
+            for (ox in listOf(-0.24f, 0.24f)) {
+                val chain = assets.cylinder(taman, 0.016f, 1.15f, px + ox, 1.62f, 84.9f,
+                    Palette.STEEL, divisions = 6)
+                chain.detailLevel = 1
+            }
+            assets.box(taman, 0.62f, 0.06f, 0.34f, px, 1.02f, 84.9f, Palette.ORANGE, gloss = true)
+        }
+        assets.box(taman, 0.72f, 0.09f, 2.7f, 7f, 0.92f, 85.15f, col(0xC0392B), rx = 30f, gloss = true)
+        assets.box(taman, 0.85f, 0.10f, 0.85f, 7f, 1.62f, 83.95f, Palette.STEEL_DARK)
+        for (px in listOf(6.65f, 7.35f)) {
+            assets.cylinder(taman, 0.045f, 1.62f, px, 0.81f, 83.95f, Palette.STEEL_DARK, divisions = 8)
+        }
+        for (i in 0 until 4) {
+            val step = assets.box(taman, 0.72f, 0.06f, 0.24f, 7f, 0.34f + i * 0.4f, 83.35f - i * 0.02f, Palette.STEEL)
+            step.detailLevel = 1
+        }
+        // papan nama taman menghadap jalan (utara)
+        for (px in listOf(-1.7f, 1.7f)) {
+            assets.cylinder(taman, 0.06f, 1.9f, px, 0.95f, 78.55f, Palette.WOOD_DARK, divisions = 8)
+        }
+        absorb(
+            taman, textPanel(listOf("TAMAN KAMPUNG"), 4.4f, 0.95f, col(0x14532D), Palette.WHITE,
+                accent = Palette.YELLOW_LINE, jitter = true, subtitle = "KAMPUNG AETHER SELATAN"),
+            0f, 2.15f, 78.55f, 180f
+        )
+        addStatic(taman, 0f, 0f, 0f)
+        addCollider(0.25f, 1.9f, 0.25f, -1.7f, 0.95f, 78.55f)
+        addCollider(0.25f, 1.9f, 0.25f, 1.7f, 0.95f, 78.55f)
+        addCollider(3.6f, 2.3f, 0.7f, -7f, 1.15f, 84.9f)
+        addCollider(1.1f, 1.8f, 2.6f, 7f, 0.9f, 84.8f)
+        for ((bx, bz, byaw) in listOf(
+            Triple(-4.5f, 80.9f, 0f), Triple(4.5f, 80.9f, 0f),
+            Triple(-4.5f, 83.6f, 180f), Triple(4.5f, 83.6f, 180f)
+        )) {
+            addStatic(BangunanAsset.bangku(assets), bx, 0.09f, bz, byaw)
+            localCollider(bx, bz, byaw, 0f, 0f, 1.9f, 0.7f, 0.9f)
+        }
+
+        // ---- Papan nama distrik di kedua sambungan vertikal ----
+        for (side in listOf(-1f, 1f)) {
+            val sx = side * 32.6f
+            val signGroup = AssetGroup()
+            for (px in listOf(sx - 1.8f, sx + 1.8f)) {
+                assets.cylinder(signGroup, 0.09f, 3.1f, px, 1.55f, 63.5f, Palette.WOOD_DARK, divisions = 10)
+                addCollider(0.3f, 3.1f, 0.3f, px, 1.55f, 63.5f)
+            }
+            absorb(
+                signGroup, textPanel(listOf("KAMPUNG AETHER"), 4.8f, 1.25f, col(0x14532D),
+                    Palette.WHITE, accent = Palette.YELLOW_LINE, jitter = true,
+                    subtitle = "SELATAN - RT 05 RW 03"),
+                sx, 3.35f, 63.5f, 180f
+            )
+            addStatic(signGroup, 0f, 0f, 0f)
+        }
+
+        // ---- Lampu jalan, pohon, semak, rambu distrik ----
+        for ((lx, lz, lyaw) in listOf(
+            Triple(-30f, 70.85f, 0f), Triple(-15f, 70.85f, 0f),
+            Triple(15f, 70.85f, 0f), Triple(30f, 70.85f, 0f),
+            Triple(-30f, 77.15f, 180f), Triple(-15f, 77.15f, 180f),
+            Triple(15f, 77.15f, 180f), Triple(30f, 77.15f, 180f),
+            Triple(-41.65f, 63f, 90f), Triple(41.65f, 63f, -90f)
+        )) {
+            addStreetLamp(lx, lz, lyaw)
+        }
+        for ((tx, tz, ts) in listOf(
+            Triple(-15f, 64f, 1.05f), Triple(15f, 64f, 1.1f),
+            Triple(-32f, 68f, 1.0f), Triple(32f, 68f, 1.05f),
+            Triple(-30f, 84f, 1.1f), Triple(15f, 84f, 1.0f),
+            Triple(-9f, 80.5f, 1.0f), Triple(9f, 84.5f, 1.05f),
+            Triple(-63f, 74f, 1.15f), Triple(63f, 74f, 1.1f)
+        )) {
+            addTree(tx, tz, ts)
+        }
+        for ((sx, sz) in listOf(-15f to 68.5f, 15f to 68.5f, -30f to 79f, 30f to 79f)) {
+            addStatic(BangunanAsset.semak(assets), sx, 0f, sz, sx * 7f)
+        }
+        for ((sx, sz, syaw) in listOf(
+            Triple(33.2f, 70.2f, 180f), Triple(-33.2f, 77.8f, 0f)
+        )) {
+            addStatic(BangunanAsset.rambuStop(assets), sx, 0f, sz, syaw)
+            addCollider(0.3f, 2.4f, 0.3f, sx, 1.2f, sz)
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Warteg Sari Rasa 14.1.0 (barat bengkel, x=-30 z=3)
+    // ------------------------------------------------------------------
+
+    /**
+     * Warteg khas Indonesia menghadap selatan ke jalan utama, di lahan
+     * kosong antara Toko Suku Cadang (x -24..-14) dan jalan vertikal
+     * barat (aspal x -41..-35): footprint x -34,2..-25,8, z -0,2..8,2.
+     * Etalase kaca lauk di z=5,05, [WARTEG_VENDOR_NAME] berdiri di
+     * belakangnya (z=4,05) menghadap pelanggan, teras bangku/meja di
+     * kiri-kanan dan lorong tengah x -31,9..-28,1 bebas collider
+     * untuk pemain berdiri di [wartegServePosition].
+     */
+    private fun buildWarteg() {
+        val g = AssetGroup()
+        fun detail(part: AssetPart, level: Int = 1): AssetPart {
+            part.detailLevel = level
+            return part
+        }
+        val cream = col(0xF2E3C9)
+        val green = col(0x1E7A46)
+        val greenDark = col(0x14532D)
+        // lantai + teras
+        assets.box(g, 8.8f, 0.14f, 6.4f, -30f, 0.07f, 3.0f, Palette.CONCRETE, tex = "floor_concrete.png")
+        assets.box(g, 8.8f, 0.12f, 2.3f, -30f, 0.06f, 7.05f, Palette.CURB)
+        // dinding belakang & samping (depan terbuka khas warteg)
+        assets.box(g, 8.4f, 3.3f, 0.25f, -30f, 1.79f, 0.05f, cream)
+        assets.box(g, 8.4f, 0.85f, 0.28f, -30f, 0.56f, 0.05f, green)
+        for (sx in listOf(-34.05f, -25.95f)) {
+            assets.box(g, 0.25f, 3.3f, 6.0f, sx, 1.79f, 3.0f, cream)
+            assets.box(g, 0.28f, 0.85f, 6.0f, sx, 0.56f, 3.0f, green)
+            // jendela kaca samping
+            detail(assets.box(g, 0.08f, 1.1f, 1.7f, sx, 2.15f, 2.6f,
+                Palette.GLASS_LIGHT, gloss = true, alpha = 0.6f))
+            // pilar depan
+            assets.cylinder(g, 0.11f, 3.3f, if (sx < -30f) -33.9f else -26.1f, 1.79f, 5.95f,
+                greenDark, divisions = 12)
+        }
+        // atap seng miring + lis fasad hijau
+        assets.box(g, 9.4f, 0.16f, 7.6f, -30f, 3.62f, 2.85f, Palette.WHITE, tex = "roof_metal.png", rx = 6f)
+        assets.box(g, 9.4f, 0.42f, 0.12f, -30f, 3.30f, 6.08f, greenDark, gloss = true)
+        // spanduk utama WARTEG (terbaca dari jalan utama & bengkel)
+        absorb(
+            g, textPanel(listOf("WARTEG SARI RASA"), 6.9f, 1.08f, cream, greenDark,
+                accent = col(0xC0392B), jitter = true,
+                subtitle = "NASI CAMPUR - SOTO - ES TEH", doubleSided = true),
+            -30f, 4.05f, 6.18f
+        )
+        for (px in listOf(-33.2f, -26.8f)) {
+            detail(assets.cylinder(g, 0.035f, 0.75f, px, 3.55f, 6.18f, Palette.STEEL_DARK, divisions = 8))
+        }
+        // papan menu harga besar di dinding belakang (terbaca dari teras)
+        absorb(
+            g, textPanel(
+                listOf("MENU", "NASI AYAM RP90", "NASI TELUR RP60", "MIE GORENG RP70", "ES TEH RP15"),
+                2.7f, 1.65f, col(0x2A2E35), Palette.WHITE, jitter = true
+            ), -32.25f, 2.28f, 0.24f
+        )
+        // papan menu kecil di pilar timur, dekat titik berdiri pemain
+        absorb(
+            g, textPanel(listOf("MENU", "AYAM RP90", "TELUR RP60", "ES TEH RP15"),
+                1.05f, 1.30f, cream, greenDark, accent = col(0xC0392B), jitter = true),
+            -26.55f, 1.78f, 6.10f
+        )
+        absorb(
+            g, textPanel(listOf("BUKA", "07.00-21.00"), 1.15f, 0.72f,
+                greenDark, Palette.WHITE, jitter = true),
+            -33.45f, 1.95f, 6.10f
+        )
+        // rak piring/gelas dinding belakang timur + jam dinding
+        assets.box(g, 2.7f, 0.07f, 0.42f, -27.65f, 2.02f, 0.42f, Palette.WOOD)
+        assets.box(g, 2.7f, 0.07f, 0.42f, -27.65f, 2.48f, 0.42f, Palette.WOOD)
+        for (i in 0 until 5) {
+            detail(assets.cylinder(g, 0.11f, 0.16f, -28.75f + i * 0.52f, 2.14f, 0.42f,
+                Palette.WHITE, divisions = 12), 2)
+            detail(assets.cylinder(g, 0.075f, 0.20f, -28.75f + i * 0.52f, 2.62f, 0.42f,
+                col(0x7FA8BC), divisions = 10, alpha = 0.8f, gloss = true), 2)
+        }
+        detail(assets.cylinder(g, 0.30f, 0.06f, -30f, 2.92f, 0.24f, Palette.WHITE, rx = 90f, divisions = 18))
+        detail(assets.box(g, 0.04f, 0.22f, 0.03f, -30f, 2.98f, 0.29f, Palette.BLACK), 2)
+        detail(assets.box(g, 0.16f, 0.04f, 0.03f, -29.93f, 2.92f, 0.29f, Palette.BLACK), 2)
+
+        // ---- Etalase kaca lauk (z=5,05) + meja counter ----
+        assets.box(g, 5.8f, 0.92f, 0.88f, -30f, 0.60f, 5.05f, Palette.WOOD, tex = "wood_planks.png")
+        assets.box(g, 5.9f, 0.09f, 0.98f, -30f, 1.10f, 5.05f, greenDark, gloss = true)
+        // bingkai etalase + kaca depan/samping/atas (tipis, wajah
+        // pedagang tetap terlihat di atas & menembus kaca)
+        for (px in listOf(-32.85f, -27.15f)) {
+            assets.box(g, 0.09f, 0.68f, 0.09f, px, 1.45f, 5.46f, Palette.STEEL_DARK)
+            assets.box(g, 0.09f, 0.68f, 0.09f, px, 1.45f, 4.66f, Palette.STEEL_DARK)
+        }
+        assets.box(g, 5.85f, 0.09f, 0.95f, -30f, 1.82f, 5.05f, Palette.STEEL_DARK, gloss = true)
+        assets.box(g, 5.65f, 0.60f, 0.04f, -30f, 1.46f, 5.46f,
+            Palette.GLASS_LIGHT, gloss = true, alpha = 0.30f)
+        for (px in listOf(-32.85f, -27.15f)) {
+            detail(assets.box(g, 0.04f, 0.60f, 0.80f, px, 1.46f, 5.05f,
+                Palette.GLASS_LIGHT, gloss = true, alpha = 0.30f))
+        }
+        detail(assets.box(g, 5.65f, 0.04f, 0.84f, -30f, 1.76f, 5.05f,
+            Palette.GLASS_LIGHT, gloss = true, alpha = 0.28f))
+        // nampan lauk di dalam etalase: ayam, telur, sambal, sayur,
+        // tempe, ikan — gundukan makanan berwarna di atas nampan baja
+        val lauk = listOf(
+            col(0x9A5A2E), col(0xE8B81C), col(0xC0392B),
+            col(0x3E7C4F), col(0xB98A56), col(0x8A6A52)
+        )
+        for ((i, food) in lauk.withIndex()) {
+            val tx = -32.35f + i * 0.94f
+            detail(assets.box(g, 0.82f, 0.07f, 0.60f, tx, 1.18f, 5.05f, Palette.STEEL, gloss = true))
+            detail(assets.sphere(g, 0.30f, tx, 1.24f, 5.05f, food,
+                sx = 1.25f, sy = 0.42f, sz = 0.85f, segW = 12, segH = 8))
+            detail(assets.sphere(g, 0.16f, tx - 0.16f, 1.30f, 4.94f, food,
+                sx = 1.1f, sy = 0.55f, sz = 0.9f, segW = 10, segH = 8), 2)
+        }
+        // panci besar + nasi + rice cooker di belakang counter
+        assets.box(g, 1.7f, 0.85f, 0.80f, -33.05f, 0.56f, 4.15f, Palette.WOOD_DARK)
+        assets.cylinder(g, 0.36f, 0.44f, -33.05f, 1.21f, 4.15f, Palette.STEEL, divisions = 16, gloss = true)
+        detail(assets.sphere(g, 0.31f, -33.05f, 1.44f, 4.15f, Palette.WHITE, sy = 0.45f, segW = 14, segH = 10))
+        detail(assets.cylinder(g, 0.38f, 0.05f, -33.05f, 1.52f, 4.15f, Palette.STEEL_DARK, divisions = 16))
+        assets.box(g, 1.5f, 0.85f, 0.80f, -26.95f, 0.56f, 4.15f, Palette.WOOD_DARK)
+        assets.cylinder(g, 0.28f, 0.40f, -26.95f, 1.19f, 4.15f, Palette.WHITE, divisions = 16, gloss = true)
+        detail(assets.sphere(g, 0.27f, -26.95f, 1.40f, 4.15f, col(0xE8E0C8), sy = 0.55f, segW = 14, segH = 10))
+        detail(assets.box(g, 0.16f, 0.08f, 0.05f, -26.95f, 1.16f, 4.44f, col(0xC0392B), emissive = true), 2)
+        // galon + ember + sapu di pojok dalam
+        detail(assets.cylinder(g, 0.19f, 0.58f, -33.55f, 0.43f, 1.15f, col(0x7FA8BC),
+            divisions = 12, alpha = 0.85f, gloss = true))
+        detail(assets.cylinder(g, 0.20f, 0.32f, -26.55f, 0.30f, 1.25f, col(0x2E7FB8), divisions = 12))
+        detail(assets.tube(g, Vector3(-26.35f, 0.14f, 2.2f), Vector3(-26.08f, 1.42f, 2.05f), 0.026f, Palette.WOOD))
+        detail(assets.box(g, 0.34f, 0.26f, 0.10f, -26.38f, 0.20f, 2.22f, col(0xD9A441), ry = 14f, rz = 8f))
+
+        // ---- Teras: meja + bangku panjang kiri-kanan, lorong bebas ----
+        for (tx in listOf(-32.9f, -27.1f)) {
+            assets.box(g, 2.0f, 0.08f, 0.85f, tx, 0.76f, 7.05f, Palette.WOOD, tex = "wood_planks.png")
+            for (lx in listOf(tx - 0.85f, tx + 0.85f)) for (lz in listOf(6.75f, 7.35f)) {
+                detail(assets.box(g, 0.08f, 0.76f, 0.08f, lx, 0.38f, lz, Palette.WOOD_DARK))
+            }
+            for (bz in listOf(6.42f, 7.68f)) {
+                assets.box(g, 2.0f, 0.07f, 0.34f, tx, 0.47f, bz, Palette.WOOD)
+                for (lx in listOf(tx - 0.85f, tx + 0.85f)) {
+                    detail(assets.box(g, 0.08f, 0.47f, 0.28f, lx, 0.24f, bz, Palette.WOOD_DARK))
+                }
+            }
+            // piring nasi + gelas teh di meja
+            detail(assets.cylinder(g, 0.15f, 0.035f, tx - 0.45f, 0.82f, 7.0f, Palette.WHITE, divisions = 14), 2)
+            detail(assets.sphere(g, 0.10f, tx - 0.45f, 0.86f, 7.0f, Palette.WHITE, sy = 0.55f, segW = 10, segH = 8), 2)
+            detail(assets.cylinder(g, 0.055f, 0.13f, tx + 0.42f, 0.87f, 7.18f, col(0xB85C1E),
+                divisions = 10, alpha = 0.9f, gloss = true), 2)
+            detail(assets.sphere(g, 0.11f, tx + 0.05f, 0.88f, 6.88f, Palette.STEEL, sy = 0.85f, segW = 12, segH = 10), 2)
+        }
+        // lampu gantung hangat di atas etalase & teras
+        for (lx in listOf(-32.5f, -30f, -27.5f)) {
+            detail(assets.cylinder(g, 0.016f, 0.62f, lx, 3.12f, 5.75f, Palette.BLACK, divisions = 6), 2)
+            assets.sphere(g, 0.11f, lx, 2.76f, 5.75f, col(0xFFD9A0), emissive = true, segW = 12, segH = 10)
+            detail(assets.cone(g, 0.20f, 0.16f, lx, 2.90f, 5.75f, greenDark, divisions = 14), 2)
+        }
+        absorb(g, AlatBengkelAsset.potTanaman(assets, 0.95f, Palette.BRICK, Palette.LEAF), -33.85f, 0.12f, 6.35f)
+        absorb(g, AlatBengkelAsset.potTanaman(assets, 0.8f, col(0x2E5E8A), Palette.LEAF_LIGHT), -26.15f, 0.12f, 6.35f)
+        addStatic(g, 0f, 0f, 0f)
+
+        // collider bangunan: dinding, pilar, etalase, meja/bangku.
+        // Lorong tengah teras (x -31,9..-28,1, z 5,9..8,2) sengaja
+        // bebas supaya pemain bisa berdiri di depan etalase.
+        addCollider(8.6f, 3.4f, 0.45f, -30f, 1.7f, 0.05f)
+        addCollider(0.45f, 3.4f, 6.1f, -34.05f, 1.7f, 3.0f)
+        addCollider(0.45f, 3.4f, 6.1f, -25.95f, 1.7f, 3.0f)
+        addCollider(0.35f, 3.4f, 0.35f, -33.9f, 1.7f, 5.95f)
+        addCollider(0.35f, 3.4f, 0.35f, -26.1f, 1.7f, 5.95f)
+        addCollider(5.95f, 1.95f, 1.05f, -30f, 0.98f, 5.05f)
+        addCollider(1.8f, 1.6f, 0.9f, -33.05f, 0.8f, 4.15f)
+        addCollider(1.6f, 1.6f, 0.9f, -26.95f, 0.8f, 4.15f)
+        addCollider(2.1f, 0.95f, 1.75f, -32.9f, 0.48f, 7.05f)
+        addCollider(2.1f, 0.95f, 1.75f, -27.1f, 0.48f, 7.05f)
+
+        // Mbak Sari di belakang etalase menghadap pelanggan (+Z)
+        val vendor = WargaAsset.create(assets, WargaAsset.wartegLook())
+        vendor.scaleFactor = 1.06f
+        vendor.place(WARTEG_X, 0.42f, WARTEG_VENDOR_Z, 0f)
+        wartegVendorGroup = vendor
+        dynamicGroups.add(vendor)
+        addCollider(0.7f, 1.75f, 0.7f, WARTEG_X, 0.95f, WARTEG_VENDOR_Z)
+    }
 
     // ------------------------------------------------------------------
     // Pembatas ujung map: tembok keliling kota + gapura jalan
@@ -1969,8 +2389,8 @@ class WorkshopWorld3D(
             // x, z, yaw, lebar, tinggi (di luar bounds v9)
             listOf(-44f, -70f, 0f, 11f, 13f), listOf(-10f, -72f, 0f, 13f, 17f),
             listOf(24f, -70f, 0f, 10f, 11f), listOf(50f, -68f, 0f, 9f, 15f),
-            listOf(-38f, 78f, 180f, 12f, 14f), listOf(4f, 80f, 180f, 14f, 18f),
-            listOf(42f, 78f, 180f, 10f, 12f),
+            listOf(-38f, 102f, 180f, 12f, 14f), listOf(4f, 104f, 180f, 14f, 18f),
+            listOf(42f, 102f, 180f, 10f, 12f),
             listOf(-80f, -24f, 90f, 11f, 14f), listOf(-81f, 38f, 90f, 10f, 11f),
             listOf(80f, -26f, -90f, 12f, 16f), listOf(81f, 40f, -90f, 10f, 12f)
         )
@@ -1982,7 +2402,7 @@ class WorkshopWorld3D(
         }
         for ((tx, tz) in listOf(
             -74f to -38f, -74f to 6f, 74f to -36f, 74f to 8f,
-            -48f to 70f, 28f to 71f, -26f to -65f, 38f to -64f
+            -48f to 95f, 28f to 96f, -26f to -65f, 38f to -64f
         )) {
             addStatic(BangunanAsset.pohon(assets, 1.35f), tx, 0f, tz, tx * 5f)
         }
@@ -2191,7 +2611,8 @@ class WorkshopWorld3D(
             CarSpec(MobilType.PICKUP, col(0xB85C1E), routeUtamaSelatan, 30f, 6.6f, 0),
             CarSpec(MobilType.SEDAN, col(0x2E7FB8), routeUtamaSelatan, 165f, 7.8f, 1),
             CarSpec(MobilType.HATCHBACK, col(0xE86A9A), routePerumahanBaru, 60f, 7.0f, 2),
-            CarSpec(MobilType.MPV, col(0x2E7D4F), routePertokoanSelatan, 125f, 6.9f, 1)
+            CarSpec(MobilType.MPV, col(0x2E7D4F), routePertokoanSelatan, 125f, 6.9f, 1),
+            CarSpec(MobilType.HATCHBACK, col(0x12808A), routeDistrikSelatan, 20f, 6.5f, 0)
         )
         val driverLooks = MotorAsset.riderPresets()
         for ((index, spec) in carSpecs.withIndex()) {
@@ -2225,7 +2646,8 @@ class WorkshopWorld3D(
             MotorSpec(MotorType.BEBEK, col(0x1F5FA8), routeUtamaSelatan, 95f, 8.0f, 0, 1, false, false),
             MotorSpec(MotorType.MATIC, col(0x22262B), routeUtamaUtara, 205f, 8.8f, 1, 2, true, false),
             MotorSpec(MotorType.MATIC, col(0xE8E8E8), routePerumahanBaru, 155f, 8.2f, 2, 3, false, true),
-            MotorSpec(MotorType.BEBEK, col(0x2E7D4F), routePertokoanSelatan, 40f, 8.6f, 1, 4, false, false)
+            MotorSpec(MotorType.BEBEK, col(0x2E7D4F), routePertokoanSelatan, 40f, 8.6f, 1, 4, false, false),
+            MotorSpec(MotorType.MATIC, col(0xE86A17), routeDistrikSelatan, 110f, 8.3f, 1, 5, false, true)
         )
         for (spec in motorSpecs) {
             val rider = riders[spec.riderIndex % riders.size]
@@ -2314,6 +2736,16 @@ class WorkshopWorld3D(
         walker(15, Vector3(-28f, 0.14f, 44.0f), Vector3(28f, 0.14f, 44.0f), 0.9f, 0.2f, crowdPriority = 1)
         walker(16, Vector3(-58.95f, 0.13f, -20f), Vector3(-58.95f, 0.13f, 30f), 1.2f, 0.5f, crowdPriority = 2)
         walker(17, Vector3(58.95f, 0.13f, 30f), Vector3(58.95f, 0.13f, -20f), 1.0f, 0.35f, crowdPriority = 2)
+        // Warga distrik baru Kampung Aether Selatan 14.1.0: trotoar
+        // jalan z=74, trotoar sambungan vertikal x=+-38, jalur taman.
+        // Offset z/x menghindari tiang lampu distrik di trotoar yang sama.
+        walker(18, Vector3(-48f, 0.13f, 70.55f), Vector3(48f, 0.13f, 70.55f), 1.15f, 0.3f, crowdPriority = 1)
+        walker(25, Vector3(44f, 0.13f, 76.85f), Vector3(-44f, 0.13f, 76.85f), 1.4f, 0.55f, crowdPriority = 1)
+        walker(22, Vector3(-14f, 0.13f, 71.15f), Vector3(2f, 0.13f, 71.15f), 0.85f, 0.4f, crowdPriority = 2)
+        walker(23, Vector3(41.3f, 0.13f, 52f), Vector3(41.3f, 0.13f, 70f), 1.25f, 0.25f, crowdPriority = 2)
+        walker(21, Vector3(-41.3f, 0.13f, 70f), Vector3(-41.3f, 0.13f, 52f), 1.0f, 0.6f, crowdPriority = 2)
+        walker(24, Vector3(30f, 0.13f, 77.45f), Vector3(48f, 0.13f, 77.45f), 1.05f, 0.35f, crowdPriority = 2)
+        walker(26, Vector3(-11f, 0.13f, 82.25f), Vector3(11f, 0.13f, 82.25f), 0.65f, 0.45f, crowdPriority = 1)
     }
 
     // ------------------------------------------------------------------
@@ -2424,6 +2856,7 @@ class WorkshopWorld3D(
             idlePendingDelta = 0f
             kasirGroup?.update(elapsed * 0.55f, 0.10f, 0f)
             pamanGroup?.update(elapsed * 0.45f, 0.08f, 0f)
+            wartegVendorGroup?.update(elapsed * 0.5f, 0.07f, 0f)
         }
 
         // NPC quest idle sway + marker "!" bob/putar, ter-throttle
@@ -2660,6 +3093,19 @@ class WorkshopWorld3D(
                 }
             }
         }
+    }
+
+    companion object {
+        /** Nama pedagang Warteg Sari Rasa untuk dialog/menu parent. */
+        const val WARTEG_VENDOR_NAME: String = "Mbak Sari"
+        /** Nama warteg di spanduk fasad. */
+        const val WARTEG_NAME: String = "Warteg Sari Rasa"
+        const val WARTEG_X: Float = -30f
+        const val WARTEG_Z: Float = 3f
+        /** Z pedagang di belakang etalase (etalase di z=5,05). */
+        const val WARTEG_VENDOR_Z: Float = 4.5f
+        /** Nama distrik baru 14.1.0 di selatan pertokoan z=48. */
+        const val DISTRIK_SELATAN_NAME: String = "Kampung Aether Selatan"
     }
 
     override fun dispose() {

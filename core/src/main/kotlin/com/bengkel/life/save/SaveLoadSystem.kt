@@ -7,6 +7,7 @@ import com.bengkel.life.progress.WorkshopFacilityUpgrade
 import com.bengkel.life.progress.WorkshopUpgradeType
 import com.bengkel.life.quest.QuestSystem
 import com.bengkel.life.story.StorySystem
+import com.bengkel.life.survival.SurvivalSystem
 import com.bengkel.life.workshop.CustomerFlow
 import com.bengkel.life.workshop.CustomerOrder
 import com.bengkel.life.workshop.CustomerPhase
@@ -49,8 +50,11 @@ data class LoadedPlayerState(
 }
 
 /**
- * Simpan/muat permainan (v12).
+ * Simpan/muat permainan (14.1.0, save_version=15).
  *
+ * - v15 (14.1.0) menambah survival_makan/minum/darah (0..100). Save
+ *   lama tanpa kunci ini mulai penuh 100/100/100; darah tersimpan 0
+ *   memulihkan status pingsan agar ditangani pemanggil setelah load.
  * - save_version=12; save lama tanpa versi tetap dimuat (migrasi rupiah
  *   kecil + tahap quest NPC ditangani QuestSystem.importStatuses).
  * - v12 menyatukan saldo: kunci "money" adalah satu-satunya saldo Uang.
@@ -73,8 +77,17 @@ class SaveLoadSystem(
     private val prefsName: String = "bengkel_life_simulator_save_v1"
 ) {
     companion object {
-        const val CURRENT_SAVE_VERSION = 14
+        const val CURRENT_SAVE_VERSION = 15
     }
+
+    /**
+     * State survival pemain (makan/minum/darah, 14.1.0). Dimiliki di
+     * sini supaya setiap jalur save/load yang ada ikut menyimpan dan
+     * memulihkannya tanpa mengubah tanda tangan saveGame/loadGame;
+     * HUD/gameplay mengaksesnya lewat `serviceSystem.saveLoad.survival`.
+     * Game baru: panggil [SurvivalSystem.reset] sebelum save pertama.
+     */
+    val survival: SurvivalSystem = SurvivalSystem()
 
     /** Posisi pemain dari load terakhir (SPAWN untuk save lama tanpa posisi). */
     var lastLoadedPlayerPosition: LoadedPlayerState = LoadedPlayerState.SPAWN
@@ -130,6 +143,11 @@ class SaveLoadSystem(
             p.putInteger("today_revenue", serviceSystem.economy.todayRevenue)
             p.putInteger("today_parts_expense", serviceSystem.economy.todayPartsExpense)
             p.putInteger("total_debt_paid", serviceSystem.totalDebtPaid)
+
+            // Survival pemain (v15): makan/minum/darah 0..100
+            p.putFloat("survival_makan", survival.makan)
+            p.putFloat("survival_minum", survival.minum)
+            p.putFloat("survival_darah", survival.darah)
 
             // Posisi pemain (tervalidasi terhadap batas map)
             val pos = LoadedPlayerState.sanitized(playerX, playerZ, playerYaw)
@@ -349,6 +367,28 @@ class SaveLoadSystem(
                     pair.substring(0, idx).trim() to pair.substring(idx + 1)
                 }
             questSystem.importStatuses(questMap)
+        }
+
+        // Survival (v15): save lama tanpa kunci mulai penuh 100;
+        // nilai korup di-clamp/diganti penuh di restoreState.
+        runCatching {
+            survival.restoreState(
+                makan = if (safeContains(p, "survival_makan")) {
+                    safeFloat(p, "survival_makan", SurvivalSystem.MAX_VALUE)
+                } else {
+                    SurvivalSystem.MAX_VALUE
+                },
+                minum = if (safeContains(p, "survival_minum")) {
+                    safeFloat(p, "survival_minum", SurvivalSystem.MAX_VALUE)
+                } else {
+                    SurvivalSystem.MAX_VALUE
+                },
+                darah = if (safeContains(p, "survival_darah")) {
+                    safeFloat(p, "survival_darah", SurvivalSystem.MAX_VALUE)
+                } else {
+                    SurvivalSystem.MAX_VALUE
+                }
+            )
         }
 
         // Posisi pemain: save lama tanpa posisi -> spawn.

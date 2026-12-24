@@ -47,5 +47,7 @@ enum class CityLocation(
     // Di tepi aspal depan loading dock gudang barat (dock x -60,5..-59,4);
     // spawn lama -59,65 berada di dalam collider dock setinggi 0,6 m.
     KAWASAN_GUDANG("Kawasan Gudang", -58.8f, -6.0f, 180f),
-    TAMAN_KOTA("Taman Kota", 0f, 44.85f, -90f)
+    TAMAN_KOTA("Taman Kota", 0f, 44.85f, -90f),
+    WARTEG_SARI_RASA("Warteg Sari Rasa (Mbak Sari)", -30f, 8.6f, -90f),
+    KAMPUNG_AETHER_SELATAN("Kampung Aether Selatan", 0f, 69.8f, 90f)
 }

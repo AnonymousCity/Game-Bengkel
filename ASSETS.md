@@ -206,3 +206,15 @@ supaya teksturnya berulang mengikuti ukuran.
   dan tidak ada varian hijab/peci/batik Paman/kasir serta pose
   duduk/naik-motor khas game ini. Model prosedural original
   dipertahankan dan diperbaiki; tidak ada aset eksternal di APK.
+
+## Update 14.1.0
+
+- Asset NPC dari Drive pengguna (NPC_Realistic_14_GLB.zip / Blender): 14 model GLB
+  basis MakeHuman/MPFB CC0, ±32 ribu segitiga + 53 tulang per karakter, tanpa
+  animasi. Tidak diintegrasikan: LibGDX inti tidak punya loader glTF/skinning,
+  dan 14×32 ribu segitiga ber-skinning terlalu berat untuk Tecno Spark Go3
+  (APK juga membengkak ±36 MB). Sebagai gantinya variasi NPC prosedural
+  ditambah mendekati gaya set itu (blazer, peci krem/cokelat, hijab sage,
+  vendor bercelemek, kurir, pekerja konstruksi, anak sekolah, lansia),
+  pose tangan/siku/berkendara v14 dipertahankan.
+- Warteg Sari Rasa (Mbak Sari) + distrik Kampung Aether Selatan prosedural.
